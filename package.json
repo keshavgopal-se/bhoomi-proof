@@ -1,0 +1,42 @@
+{
+  "name": "bhoomiproof-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BhoomiProof (bhoomiproof.in) - geo-verified land due-diligence backend. Independent private platform; not affiliated with the Government of Karnataka.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "db:migrate": "tsx src/scripts/migrate.ts",
+    "db:seed": "tsx src/scripts/migrate.ts --seed-only",
+    "db:setup": "tsx src/scripts/migrate.ts --with-seed",
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "worker": "tsx src/workerMain.ts",
+    "dev:token": "tsx src/scripts/devToken.ts",
+    "uat": "tsx src/scripts/uat.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "fastify": "^5.12.9",
+    "ioredis": "^5.11.1",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

@@ -1,0 +1,44 @@
+# BhoomiProof local infrastructure (Milestone 1)
+# PostgreSQL 15 + PostGIS 3.5 and Redis 7.
+#
+# The official postgis/postgis image is amd64-only. On Apple Silicon we default to
+# imresamu/postgis (multi-arch build published by a postgis/docker-postgis maintainer).
+# Override with POSTGIS_IMAGE=postgis/postgis:15-3.5 if you prefer the official image
+# (it runs under Rosetta emulation on arm64).
+name: bhoomiproof
+
+services:
+  postgres:
+    image: ${POSTGIS_IMAGE:-imresamu/postgis:15-3.5}
+    container_name: bhoomiproof-postgres
+    environment:
+      POSTGRES_USER: bhoomi
+      POSTGRES_PASSWORD: bhoomi
+      POSTGRES_DB: bhoomiproof
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bhoomi -d bhoomiproof"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    container_name: bhoomiproof-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:
+  redisdata:
