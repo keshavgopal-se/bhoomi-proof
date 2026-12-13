@@ -24,7 +24,7 @@ async function activePass(plotId: string, userId: string, credits = 3) {
   const { rows } = await ctx.db.query(
     `INSERT INTO listing_passes (plot_id, purchased_by, tier_code, short_code, status, amount_paise,
                                  refresh_credits_remaining, valid_from, expires_at)
-     VALUES ($1, $2, 'SINGLE_45D', 'K9xP4mQ2', 'ACTIVE', 94300, $3, $4, $4::timestamptz + interval '45 days')
+     VALUES ($1, $2, 'SINGLE_45D', 'K9xP4mQ2', 'ACTIVE', 94282, $3, $4, $4::timestamptz + interval '45 days')
      RETURNING pass_id`,
     [plotId, userId, credits, ctx.clock.now()],
   );
@@ -97,7 +97,7 @@ describe('POST /api/v1/plots/{plot_id}/refresh - snapshot versioning', () => {
     await activePass(plotId, owner.userId, 0);
     const r = await refresh(owner.auth, plotId);
     expect(r.status).toBe(402);
-    expect(r.body).toMatchObject({ error: 'REFRESH_CREDITS_EXHAUSTED', addon_tier_code: 'REFRESH_ADDON', addon_amount_paise: 11700 });
+    expect(r.body).toMatchObject({ error: 'REFRESH_CREDITS_EXHAUSTED', addon_tier_code: 'REFRESH_ADDON', addon_amount_paise: 11682 });
     expect((await getStatus(ctx, owner.auth, plotId)).snapshot_version).toBe(1);
   });
 

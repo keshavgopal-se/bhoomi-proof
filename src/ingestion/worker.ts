@@ -30,6 +30,8 @@ export interface WorkerDeps {
   config: AppConfig;
   adapters: AdapterSet;
   notifier: Notifier;
+  /** After a COMPLETE snapshot is sealed (e.g. re-sign the live pass JWT and re-render the ad kit). */
+  onSnapshotSealed?: (plotId: string) => Promise<void>;
   log?: { info: (o: object, m: string) => void; warn: (o: object, m: string) => void; error: (o: object, m: string) => void };
 }
 
@@ -187,7 +189,10 @@ export class IngestionWorker {
         completed = true;
       }
     });
-    if (completed) await this.notifyComplete(job.plot_id);
+    if (completed) {
+      await this.notifyComplete(job.plot_id);
+      await this.deps.onSnapshotSealed?.(job.plot_id);
+    }
     this.deps.log?.info({ job_id: job.job_id, source, plot_id: job.plot_id }, 'ingestion job succeeded');
     return 'SUCCEEDED';
   }

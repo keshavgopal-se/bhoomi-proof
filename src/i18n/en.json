@@ -25,5 +25,22 @@
   "sync.pending": "Queued",
   "sync.not_found": "Record Not Found on Portal",
   "sync.failed": "Portal Check Failed",
-  "disclaimer.snapshot": "Data-Verified Record Snapshot as of {ts}. Sourced from official Karnataka Revenue (Bhoomi/Dishaank/Kaveri) and ISRO VEDAS portals at the time shown above. Land records, mutations, loans, or court stays may change after this timestamp. This is a digital record snapshot, not a legal title guarantee."
+  "disclaimer.snapshot": "Data-Verified Record Snapshot as of {ts}. Sourced from official Karnataka Revenue (Bhoomi/Dishaank/Kaveri) and ISRO VEDAS portals at the time shown above. Land records, mutations, loans, or court stays may change after this timestamp. This is a digital record snapshot, not a legal title guarantee.",
+  "adkit.pill.perimeter_walk": "Perimeter Walk",
+  "adkit.pill.single_point": "Single-Point Pin",
+  "adkit.scan": "Scan to verify the live record",
+  "adkit.story_cta": "Tap Link Sticker Below to Verify Live Record",
+  "adkit.proof_id": "Proof ID",
+  "adkit.verified_at": "Verified",
+  "adkit.area_variance": "RTC vs Map Area Differs by {pct}%",
+  "adkit.ec_clear": "Kaveri EC: No Active Encumbrance",
+  "adkit.ec_noted": "Kaveri EC: Encumbrance Noted",
+  "adkit.water": "Groundwater: {g} • Soil Moisture: {s}/100",
+  "adkit.single_point_note": "Physical fence walk not performed",
+  "groundwater.HIGH": "High",
+  "groundwater.MODERATE_HIGH": "Moderate-High",
+  "groundwater.MODERATE": "Moderate",
+  "groundwater.LOW": "Low",
+  "owner.verified": "Owner-Verified (DigiLocker)",
+  "eco.clear": "No Lake / Forest Buffer Conflict"
 }

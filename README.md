@@ -1,4 +1,4 @@
-# BhoomiProof — backend (Milestone 1)
+# BhoomiProof — backend (Milestones 1–2)
 
 **BhoomiProof** (`https://bhoomiproof.in`) is an offline-first, geo-verified land due-diligence and
 seller-marketing platform for Karnataka.
@@ -9,11 +9,14 @@ seller-marketing platform for Karnataka.
 > digital record snapshot, not a legal title guarantee.
 
 Full specification: [`docs/land_verification_blueprint.md`](docs/land_verification_blueprint.md).
-Milestone 1 decisions and deviations: [`docs/milestone-1-notes.md`](docs/milestone-1-notes.md).
+Decisions, deviations and UAT walkthroughs: [`docs/milestone-1-notes.md`](docs/milestone-1-notes.md),
+[`docs/milestone-2-notes.md`](docs/milestone-2-notes.md).
 
 ## Stack
 
 Node.js 20+ / TypeScript, Fastify 5, PostgreSQL 15 + PostGIS 3.5, Redis 7, Vitest + Supertest.
+Milestone 2 adds `jose` (ES256), Razorpay Orders API, `@napi-rs/canvas` (Skia + HarfBuzz shaping),
+`qrcode`, and the OFL Noto Sans / Noto Sans Kannada fonts.
 
 ## What Milestone 1 contains
 
@@ -42,6 +45,30 @@ Node.js 20+ / TypeScript, Fastify 5, PostgreSQL 15 + PostGIS 3.5, Redis 7, Vites
 | `GET` | `/api/v1/geo/capabilities?lat=&lng=` | State capability matrix for a location. |
 | dev | `/api/v1/dev/login`, `/api/v1/dev/outages[/:source]`, `/api/v1/dev/jobs/run-now`, `/api/v1/dev/circuits/reset` | Only when `ENABLE_DEV_ENDPOINTS=true` and `NODE_ENV≠production`. Outage / jobs / circuits need an `ADMIN` token. |
 
+## What Milestone 2 adds
+
+| Area | Where |
+| --- | --- |
+| Payments, passes, render jobs, KYC audit tables | `migrations/005_payments_tokens_kyc_adkit.sql` |
+| Tier catalog (base + 18% GST, paise) | `src/domain/pricing.ts` |
+| Payment Gate Guards → Razorpay order; HMAC-SHA256 webhook (raw bytes, timing-safe, event-id dedupe) | `src/services/passService.ts`, `src/payments/razorpay.ts` |
+| CSPRNG Base62 `short_code`, ES256 verification JWT bound to the snapshot SHA-256, JWKS | `src/domain/shortCode.ts`, `src/tokens/verificationJwt.ts` |
+| DigiLocker (mock) OAuth state + Kannada→Latin transliteration + Jaro-Winkler owner match | `src/services/kycService.ts`, `src/kyc/` |
+| Instagram ad kit: Feed 1080×1350 + Story 1080×1920, English + Kannada, QR, disclaimer | `src/adkit/renderer.ts`, `src/adkit/worker.ts`, `src/adkit/storage.ts` |
+
+### API (Milestone 2)
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `POST` | `/api/v1/plots/{plot_id}/consent` | Records DPDP consent (needed before payment). |
+| `POST` | `/api/v1/passes/order` | `{plot_id, tier_code}`. `422 PAYMENT_GATE_BLOCKED` lists `blocking_reasons`; `201` new order, `200` reused pending order. |
+| `GET` | `/api/v1/passes/{pass_id}` | Status, `short_code`, public/QR URLs, JWT, proof id, ad kit URLs. |
+| `POST` | `/api/v1/webhooks/razorpay` | `payment.captured`, `payment.failed`, `refund.processed`. `400 INVALID_SIGNATURE` on a bad HMAC. |
+| `POST` | `/api/v1/kyc/digilocker/start`, `/callback` | Signed 10-minute OAuth state; mock codes `mock:<Name>\|<care_of>`, `mock-invalid`, `mock-down`. |
+| `GET` | `/.well-known/jwks.json` | Public ES256 key for offline verification of pass JWTs. |
+| `GET` | `/cdn/adkit/{short_code}/v{n}-{feed\|story}-{en\|kn}.png` | Local stand-in for the CDN. |
+| dev | `/api/v1/dev/razorpay/simulate`, `/api/v1/dev/adkit/run-now` | Admin only: deliver a correctly signed webhook; render queued ad kits now. |
+
 ## Run it
 
 ```bash
@@ -49,13 +76,18 @@ cp .env.example .env            # once
 npm install                     # once
 docker compose up -d --wait     # PostgreSQL 15 + PostGIS 3.5 on :5432, Redis 7 on :6379
 npm run db:setup                # migrations + mock seed data (re-runnable)
-npm test                        # 125 unit + integration tests (uses database bhoomiproof_test, Redis db 15)
+npm test                        # 214 unit + integration tests (uses database bhoomiproof_test, Redis db 15)
 npm run dev                     # API + in-process worker on http://localhost:8080
 ```
 
 `npm run worker` runs a standalone worker (set `WORKER_ENABLED=false` for the API process if you do).
 
 The tests recreate the `bhoomiproof_test` database on every run and never touch `bhoomiproof`.
+
+## Milestone 2 UAT
+
+With `npm run dev` running: `npm run uat:m2`. Full walkthrough in
+[`docs/milestone-2-notes.md`](docs/milestone-2-notes.md).
 
 ## Milestone 1 UAT
 

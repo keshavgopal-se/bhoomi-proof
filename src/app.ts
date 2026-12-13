@@ -13,7 +13,11 @@ import { OUTAGE_MODES, OutageSwitch, type OutageMode } from './ingestion/outage.
 import { SOURCES, type SourceName } from './ingestion/types.js';
 import type { IngestionWorker } from './ingestion/worker.js';
 import { enforceRateLimit } from './rateLimit.js';
-import { PlotService, type Actor } from './services/plotService.js';
+import { randomUUID } from 'node:crypto';
+import type { Services } from './services/index.js';
+import type { Actor } from './services/plotService.js';
+import { razorpaySignature } from './payments/razorpay.js';
+import { safeStorageKey } from './adkit/storage.js';
 import { resolveStateCode } from './spatial/capture.js';
 
 export interface AppDeps {
@@ -22,6 +26,7 @@ export interface AppDeps {
   redis: Redis;
   clock: Clock;
   worker?: IngestionWorker;
+  services: Services;
   logger?: boolean;
 }
 
@@ -72,12 +77,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     bodyLimit: 1024 * 1024, // walked polygons are capped at 5000 vertices
     trustProxy: true,
   });
-  const plots = new PlotService(db, redis, clock, config);
+  const { plots, passes, kyc } = deps.services;
   const outages = new OutageSwitch(redis);
 
-  app.addHook('onSend', async (_req, reply) => {
+  app.addHook('onSend', async (req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('Cache-Control', 'no-store');
+    // Rendered ad-kit PNGs are content-addressed by short_code + snapshot version, so they can be cached.
+    reply.header('Cache-Control', req.url.startsWith('/cdn/') && reply.statusCode === 200 ? 'public, max-age=86400' : 'no-store');
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'no-referrer');
   });
@@ -137,6 +143,67 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const actor = await actorOf(req);
     const result = await plots.refresh(actor, (req.params as { plotId: string }).plotId);
     return reply.status(202).send(result);
+  });
+
+  app.post('/api/v1/plots/:plotId/consent', async (req) => {
+    const actor = await actorOf(req);
+    return plots.recordConsent(actor, (req.params as { plotId: string }).plotId);
+  });
+
+  // --- Verified Listing Pass: Razorpay payment gate --------------------------------------
+  app.post('/api/v1/passes/order', async (req, reply) => {
+    const actor = await actorOf(req);
+    await enforceRateLimit(redis, `order:${actor.userId}`, 10, 60, clock.now());
+    const body = parseBody(z.object({ plot_id: z.uuid(), tier_code: z.string().min(1).max(30) }).strict(), req.body);
+    const order = await passes.createOrder(actor, body);
+    return reply.status(order.reused_pending_order ? 200 : 201).send(order);
+  });
+
+  app.get('/api/v1/passes/:passId', async (req) => {
+    const actor = await actorOf(req);
+    return passes.getPass(actor, (req.params as { passId: string }).passId);
+  });
+
+  // Webhook: needs the exact raw bytes for HMAC, so it lives in its own scope with a Buffer parser.
+  await app.register(async (scope) => {
+    scope.addContentTypeParser('application/json', { parseAs: 'buffer', bodyLimit: 256 * 1024 }, (_req, body, done) => done(null, body));
+    scope.post('/api/v1/webhooks/razorpay', async (req) => {
+      const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      const header = (h: string) => {
+        const v = req.headers[h];
+        return Array.isArray(v) ? v[0] : v;
+      };
+      return passes.handleWebhook(raw, header('x-razorpay-signature'), header('x-razorpay-event-id'));
+    });
+  });
+
+  // --- DigiLocker owner verification --------------------------------------------------------
+  app.post('/api/v1/kyc/digilocker/start', async (req) => {
+    const actor = await actorOf(req);
+    const body = parseBody(z.object({ plot_id: z.uuid() }).strict(), req.body);
+    return kyc.start(actor, body.plot_id);
+  });
+
+  app.post('/api/v1/kyc/digilocker/callback', async (req) => {
+    const actor = await actorOf(req);
+    await enforceRateLimit(redis, `kyc:${actor.userId}`, 10, 600, clock.now());
+    const body = parseBody(z.object({ state: z.string().min(20).max(2048), code: z.string().min(1).max(300) }).strict(), req.body);
+    return kyc.callback(actor, body);
+  });
+
+  // --- Public keys for offline verification of the pass JWT -------------------------------
+  app.get('/.well-known/jwks.json', async (_req, reply) => {
+    reply.header('Content-Type', 'application/jwk-set+json');
+    return { keys: [deps.services.verificationKey.publicJwk] };
+  });
+
+  // --- Local CDN for rendered ad kits (S3/CloudFront in production) -------------------------
+  app.get('/cdn/*', async (req, reply) => {
+    const key = safeStorageKey((req.params as { '*': string })['*'] ?? '');
+    if (!key || !key.endsWith('.png')) throw new ApiError(404, 'NOT_FOUND', 'Not found');
+    const body = await deps.services.storage.get(key);
+    if (!body) throw new ApiError(404, 'NOT_FOUND', 'Not found');
+    return reply.type('image/png').send(body);
   });
 
   // --- State capability lookup (Geo-Fence) -------------------------------------------------
@@ -202,6 +269,49 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const { rowCount } = await db.query(`UPDATE ingestion_jobs SET next_retry_at = $1 WHERE status = 'PENDING'`, [clock.now()]);
       const processed = deps.worker ? await deps.worker.runOnce(50) : [];
       return { made_due: rowCount, processed };
+    });
+    /** Sign and deliver a Razorpay webhook exactly as Razorpay would (mock payments during UAT). */
+    app.post('/api/v1/dev/razorpay/simulate', async (req) => {
+      await requireAdmin(req);
+      const body = parseBody(
+        z
+          .object({
+            event: z.enum(['payment.captured', 'payment.failed', 'refund.processed']),
+            razorpay_order_id: z.string().min(1).max(64),
+            amount_paise: z.number().int().positive().optional(),
+            event_id: z.string().max(64).optional(),
+          })
+          .strict(),
+        req.body,
+      );
+      const order = (
+        await db.query(`SELECT * FROM payment_orders WHERE razorpay_order_id = $1`, [body.razorpay_order_id])
+      ).rows[0];
+      const amount = body.amount_paise ?? order?.amount_paise ?? 0;
+      const paymentId = order?.razorpay_payment_id ?? `pay_${randomUUID().replace(/-/g, '').slice(0, 14)}`;
+      const payload =
+        body.event === 'refund.processed'
+          ? { refund: { entity: { id: `rfnd_${randomUUID().replace(/-/g, '').slice(0, 14)}`, payment_id: paymentId, amount, currency: 'INR' } } }
+          : { payment: { entity: { id: paymentId, order_id: body.razorpay_order_id, amount, currency: 'INR', status: body.event === 'payment.captured' ? 'captured' : 'failed' } } };
+      const raw = JSON.stringify({ entity: 'event', event: body.event, payload, created_at: Math.floor(clock.now().getTime() / 1000) });
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/webhooks/razorpay',
+        headers: {
+          'content-type': 'application/json',
+          'x-razorpay-signature': razorpaySignature(raw, config.razorpayWebhookSecret),
+          'x-razorpay-event-id': body.event_id ?? `evt_${randomUUID().replace(/-/g, '').slice(0, 14)}`,
+        },
+        payload: raw,
+      });
+      return { webhook_status: res.statusCode, webhook_response: res.json() };
+    });
+
+    /** Run one ad-kit render pass now (renders Feed/Story x EN/KN PNGs for queued passes). */
+    app.post('/api/v1/dev/adkit/run-now', async (req) => {
+      await requireAdmin(req);
+      await db.query(`UPDATE render_jobs SET next_retry_at = $1 WHERE status = 'PENDING'`, [clock.now()]);
+      return { processed: await deps.services.adKitWorker.runOnce(20) };
     });
   }
 

@@ -35,6 +35,19 @@ export interface AppConfig {
   devEndpointsEnabled: boolean;
   submitRateLimitPerMinute: number;
   previewRefreshesPerDay: number;
+  // --- Milestone 2
+  razorpayMode: 'mock' | 'live';
+  razorpayKeyId: string;
+  razorpayKeySecret: string;
+  razorpayWebhookSecret: string;
+  /** PKCS#8 PEM of the ECDSA P-256 key that signs verification JWTs (ES256). */
+  verificationJwtPrivateKeyPem: string | null;
+  verificationJwtKid: string;
+  /** Where the dev key is persisted when no PEM is configured (never in production). */
+  devKeyDir: string;
+  cdnBaseUrl: string;
+  adKitStorageDir: string;
+  kycMatchThreshold: number;
 }
 
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -58,6 +71,16 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     devEndpointsEnabled: nodeEnv !== 'production' && process.env.ENABLE_DEV_ENDPOINTS === 'true',
     submitRateLimitPerMinute: num('SUBMIT_RATE_LIMIT_PER_MINUTE', 30),
     previewRefreshesPerDay: num('PREVIEW_REFRESHES_PER_DAY', 3),
+    razorpayMode: process.env.RAZORPAY_MODE === 'live' ? 'live' : 'mock',
+    razorpayKeyId: process.env.RAZORPAY_KEY_ID ?? 'rzp_test_mock',
+    razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET ?? '',
+    razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET ?? '',
+    verificationJwtPrivateKeyPem: process.env.VERIFICATION_JWT_PRIVATE_KEY_PEM?.replace(/\\n/g, '\n') || null,
+    verificationJwtKid: process.env.VERIFICATION_JWT_KID ?? 'bp-es256-dev',
+    devKeyDir: process.env.DEV_KEY_DIR ?? '.keys',
+    cdnBaseUrl: (process.env.CDN_BASE_URL ?? `http://localhost:${num('PORT', 8080)}/cdn`).replace(/\/$/, ''),
+    adKitStorageDir: process.env.ADKIT_STORAGE_DIR ?? 'storage/cdn',
+    kycMatchThreshold: num('KYC_MATCH_THRESHOLD', 0.85),
     ...overrides,
   };
   if (cfg.authJwtSecret.length < 32) {
@@ -65,6 +88,16 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   }
   if (cfg.nodeEnv === 'production' && cfg.authJwtSecret.startsWith('dev-only')) {
     throw new Error('Refusing to start in production with the dev AUTH_JWT_SECRET');
+  }
+  if (cfg.razorpayWebhookSecret.length < 16) {
+    throw new Error('RAZORPAY_WEBHOOK_SECRET must be at least 16 characters');
+  }
+  if (cfg.razorpayMode === 'live' && (!cfg.razorpayKeyId || !cfg.razorpayKeySecret)) {
+    throw new Error('RAZORPAY_MODE=live needs RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET');
+  }
+  if (cfg.nodeEnv === 'production') {
+    if (cfg.razorpayMode !== 'live') throw new Error('Production must use RAZORPAY_MODE=live');
+    if (!cfg.verificationJwtPrivateKeyPem) throw new Error('Production needs VERIFICATION_JWT_PRIVATE_KEY_PEM');
   }
   return cfg;
 }

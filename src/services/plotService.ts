@@ -5,6 +5,7 @@ import { withTx, type Db, type DbClient } from '../db.js';
 import { round, sqmToGuntas } from '../domain/area.js';
 import { formatIst, snapshotDisclaimer } from '../domain/disclaimer.js';
 import { providerFor } from '../domain/landRecordProvider.js';
+import { TIERS } from '../domain/pricing.js';
 import { AREA_MATCH_TOLERANCE_PCT, AREA_PASS_BLOCK_PCT, areaVarianceBlocksPass } from '../domain/areaVariance.js';
 import { ApiError } from '../errors.js';
 import { t, type Lang } from '../i18n/index.js';
@@ -81,6 +82,28 @@ export function captureFromInput(input: SubmitInput): CaptureGeometry {
   const last = ring[ring.length - 1]!;
   if (first[0] !== last[0] || first[1] !== last[1]) ring.push(first);
   return { mode: 'PERIMETER_WALK', geojson: JSON.stringify({ type: 'Polygon', coordinates: [ring] }) };
+}
+
+/**
+ * Payment Gate Guards (blueprint 4.2.1) plus the >20% area-variance block. Used by the status
+ * endpoint and enforced by POST /api/v1/passes/order.
+ */
+export function passEligibility(p: {
+  state_code: string;
+  boundary_lock_status: string;
+  overall_sync_status: string;
+  rtc_match_flag: string | null;
+  dpdp_consent_at: Date | null;
+}) {
+  const reasons: string[] = [];
+  if (p.state_code !== 'KA') reasons.push('STATE_NOT_SUPPORTED');
+  if (!['LOCKED_ALIGNED', 'LOCKED_SINGLE_POINT', 'PARTIAL_UNPHODIED_HISSA'].includes(p.boundary_lock_status)) {
+    reasons.push(`BOUNDARY_${p.boundary_lock_status}`);
+  }
+  if (p.overall_sync_status !== 'COMPLETE') reasons.push('SYNC_NOT_COMPLETE');
+  if (areaVarianceBlocksPass(p.rtc_match_flag)) reasons.push('AREA_VARIANCE_ABOVE_20_PCT');
+  if (!p.dpdp_consent_at) reasons.push('DPDP_CONSENT_MISSING');
+  return { eligible: reasons.length === 0, blocking_reasons: reasons };
 }
 
 export class PlotService {
@@ -180,7 +203,7 @@ export class PlotService {
     }
   }
 
-  private async loadOwnedPlot(actor: Actor, plotId: string) {
+  async loadOwnedPlot(actor: Actor, plotId: string) {
     if (!/^[0-9a-f-]{36}$/i.test(plotId)) throw new ApiError(404, 'PLOT_NOT_FOUND', 'Plot not found');
     const { rows } = await this.db.query(
       `SELECT *, ST_AsGeoJSON(official_cadastral_geom) AS official_geom,
@@ -266,7 +289,7 @@ export class PlotService {
         owner_kyc_verified: p.owner_kyc_verified,
       },
       area_check: this.areaCheck(p, lang),
-      pass_eligibility: this.passEligibility(p, lock),
+      pass_eligibility: passEligibility(p),
       overall_sync_status: p.overall_sync_status,
       sources,
       snapshot_version: p.snapshot_version,
@@ -303,18 +326,15 @@ export class PlotService {
     };
   }
 
-  /**
-   * Payment Gate Guard inputs known in Milestone 1 (the order endpoint itself is Milestone 2).
-   * Lists every reason a Verified Listing Pass could not be bought right now.
-   */
-  private passEligibility(p: any, lock: LockStatus) {
-    const reasons: string[] = [];
-    if (p.state_code !== 'KA') reasons.push('STATE_NOT_SUPPORTED');
-    if (!['LOCKED_ALIGNED', 'LOCKED_SINGLE_POINT', 'PARTIAL_UNPHODIED_HISSA'].includes(lock)) reasons.push(`BOUNDARY_${lock}`);
-    if (p.overall_sync_status !== 'COMPLETE') reasons.push('SYNC_NOT_COMPLETE');
-    if (areaVarianceBlocksPass(p.rtc_match_flag)) reasons.push('AREA_VARIANCE_ABOVE_20_PCT');
-    if (!p.dpdp_consent_at) reasons.push('DPDP_CONSENT_MISSING');
-    return { eligible: reasons.length === 0, blocking_reasons: reasons };
+  /** POST /api/v1/plots/{plot_id}/consent - DPDP explicit, timestamped consent (blueprint 1.2). */
+  async recordConsent(actor: Actor, plotId: string) {
+    await this.loadOwnedPlot(actor, plotId);
+    const { rows } = await this.db.query<{ dpdp_consent_at: Date }>(
+      `UPDATE plot_verifications SET dpdp_consent_at = COALESCE(dpdp_consent_at, $2), updated_at = $2
+        WHERE plot_id = $1 RETURNING dpdp_consent_at`,
+      [plotId, this.clock.now()],
+    );
+    return { plot_id: plotId, dpdp_consent_at: rows[0]!.dpdp_consent_at };
   }
 
   /** GET /api/v1/plots/{plot_id}/snapshots - immutable audit trail (gated, owner only). */
@@ -366,7 +386,7 @@ export class PlotService {
         if (activePass.refresh_credits_remaining <= 0) {
           throw new ApiError(402, 'REFRESH_CREDITS_EXHAUSTED', 'No refresh credits left on this pass; buy the ₹99 REFRESH_ADDON (+2 credits)', {
             addon_tier_code: 'REFRESH_ADDON',
-            addon_amount_paise: 11700,
+            addon_amount_paise: TIERS.REFRESH_ADDON.amountPaise,
           });
         }
         const upd = await c.query<{ refresh_credits_remaining: number }>(
