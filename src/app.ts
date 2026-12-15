@@ -19,6 +19,55 @@ import type { Actor } from './services/plotService.js';
 import { razorpaySignature } from './payments/razorpay.js';
 import { safeStorageKey } from './adkit/storage.js';
 import { resolveStateCode } from './spatial/capture.js';
+import { randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { DISPUTE_REASONS } from './services/publicService.js';
+import { renderPublicPage, renderSimplePage } from './web/publicPage.js';
+import type { Lang } from './i18n/index.js';
+
+const requireFromHere = createRequire(import.meta.url);
+const FONT_FILES: Record<string, string> = {
+  'kn-400.ttf': '@expo-google-fonts/noto-sans-kannada/400Regular/NotoSansKannada_400Regular.ttf',
+  'kn-700.ttf': '@expo-google-fonts/noto-sans-kannada/700Bold/NotoSansKannada_700Bold.ttf',
+};
+const fontCache = new Map<string, Buffer>();
+async function fontBytes(name: string): Promise<Buffer | null> {
+  const rel = FONT_FILES[name];
+  if (!rel) return null;
+  let buf = fontCache.get(name);
+  if (!buf) {
+    const [scope, pkg, ...rest] = rel.split('/');
+    const dir = path.dirname(requireFromHere.resolve(`${scope}/${pkg}/package.json`));
+    buf = await readFile(path.join(dir, ...rest));
+    fontCache.set(name, buf);
+  }
+  return buf;
+}
+
+/** Page language: ?lang= wins, then the saved toggle cookie, then a kn / kn-IN browser locale. */
+function pageLang(req: FastifyRequest): Lang {
+  const q = (req.query as Record<string, string> | undefined)?.lang;
+  if (q === 'kn' || q === 'en') return q;
+  const cookie = /(?:^|;\s*)bp_lang=(kn|en)\b/.exec(req.headers.cookie ?? '');
+  if (cookie) return cookie[1] as Lang;
+  return resolveLang(undefined, req.headers['accept-language']);
+}
+
+function pageCsp(nonce: string): string {
+  return [
+    "default-src 'none'",
+    `style-src 'nonce-${nonce}'`,
+    `script-src 'nonce-${nonce}'`,
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
 
 export interface AppDeps {
   config: AppConfig;
@@ -77,13 +126,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     bodyLimit: 1024 * 1024, // walked polygons are capped at 5000 vertices
     trustProxy: true,
   });
-  const { plots, passes, kyc } = deps.services;
+  const { plots, passes, kyc, publicPages } = deps.services;
   const outages = new OutageSwitch(redis);
 
   app.addHook('onSend', async (req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
     // Rendered ad-kit PNGs are content-addressed by short_code + snapshot version, so they can be cached.
-    reply.header('Cache-Control', req.url.startsWith('/cdn/') && reply.statusCode === 200 ? 'public, max-age=86400' : 'no-store');
+    // Fonts never change for a given name.
+    const cacheable = reply.statusCode === 200 && (req.url.startsWith('/cdn/') || req.url.startsWith('/static/'));
+    reply.header('Cache-Control', cacheable ? (req.url.startsWith('/static/') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400') : 'no-store');
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'no-referrer');
   });
@@ -204,6 +255,80 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const body = await deps.services.storage.get(key);
     if (!body) throw new ApiError(404, 'NOT_FOUND', 'Not found');
     return reply.type('image/png').send(body);
+  });
+
+  // --- Milestone 3: public verification page, disputes, deferred deep link -----------------
+  const queryOf = (req: FastifyRequest) => (req.query as Record<string, string> | undefined) ?? {};
+  const htmlPage = (reply: FastifyReply, status: number, render: (nonce: string) => string) => {
+    const nonce = randomBytes(16).toString('base64');
+    return reply.status(status).type('text/html; charset=utf-8').header('Content-Security-Policy', pageCsp(nonce)).send(render(nonce));
+  };
+
+  app.get('/api/v1/public/v/:shortCode', async (req) => {
+    await enforceRateLimit(redis, `pubview:${publicPages.ipHash(req.ip)}`, config.publicViewRateLimitPerMinute, 60, clock.now());
+    return publicPages.view((req.params as { shortCode: string }).shortCode, langOf(req), { src: queryOf(req).src, ip: req.ip });
+  });
+
+  app.post('/api/v1/public/v/:shortCode/dispute', async (req) => {
+    await enforceRateLimit(redis, `dispute:${publicPages.ipHash(req.ip)}`, config.disputeRateLimitPerHour, 3600, clock.now());
+    const body = parseBody(
+      z
+        .object({
+          reason_code: z.enum(DISPUTE_REASONS),
+          notes: z.string().max(1000).optional(),
+          reporter_phone: z.string().max(20).optional(),
+        })
+        .strict(),
+      req.body,
+    );
+    return publicPages.dispute((req.params as { shortCode: string }).shortCode, body, req.ip);
+  });
+
+  app.get('/v/:shortCode', async (req, reply) => {
+    const lang = pageLang(req);
+    try {
+      await enforceRateLimit(redis, `pubview:${publicPages.ipHash(req.ip)}`, config.publicViewRateLimitPerMinute, 60, clock.now());
+      const view = await publicPages.view((req.params as { shortCode: string }).shortCode, lang, { src: queryOf(req).src, ip: req.ip });
+      return htmlPage(reply, 200, (nonce) => renderPublicPage(view, { nonce, lang }));
+    } catch (err) {
+      if (err instanceof ApiError && err.statusCode === 404) {
+        return htmlPage(reply, 404, (nonce) =>
+          renderSimplePage({ nonce, lang, titleKey: 'page.not_found_title', bodyKey: 'page.not_found_body', testid: 'not-found' }),
+        );
+      }
+      throw err;
+    }
+  });
+
+  app.get('/open/:shortCode', async (req, reply) => {
+    const lang = pageLang(req);
+    const target = await publicPages.openInApp((req.params as { shortCode: string }).shortCode, req.ip);
+    if (target.store_url) return reply.redirect(target.store_url, 302);
+    return htmlPage(reply, 200, (nonce) =>
+      renderSimplePage({
+        nonce, lang, titleKey: 'open.title', bodyKey: 'open.soon', testid: 'open-app-page',
+        links: [{ href: target.verification_url, key: 'open.back', primary: true, testid: 'back-to-verification' }],
+      }),
+    );
+  });
+
+  app.get('/static/fonts/:name', async (req, reply) => {
+    const buf = await fontBytes((req.params as { name: string }).name);
+    if (!buf) throw new ApiError(404, 'NOT_FOUND', 'Not found');
+    return reply.type('font/ttf').send(buf);
+  });
+
+  // --- Admin: dispute review queue -----------------------------------------------------------
+  app.get('/api/v1/admin/disputes', async (req) => {
+    await requireAdmin(req);
+    const status = parseBody(z.object({ status: z.enum(['OPEN', 'RESOLVED_VALID', 'REVOKED_CONFIRMED']).default('OPEN') }), req.query).status;
+    return { disputes: await publicPages.listDisputes(status) };
+  });
+
+  app.post('/api/v1/admin/disputes/:disputeId/resolve', async (req) => {
+    const admin = await requireAdmin(req);
+    const body = parseBody(z.object({ outcome: z.enum(['RESOLVED_VALID', 'REVOKED_CONFIRMED']) }).strict(), req.body);
+    return publicPages.resolveDispute(admin.userId, (req.params as { disputeId: string }).disputeId, body.outcome);
   });
 
   // --- State capability lookup (Geo-Fence) -------------------------------------------------

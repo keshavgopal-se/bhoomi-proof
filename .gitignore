@@ -9,3 +9,4 @@ playwright-report/
 uat/
 .keys/
 storage/
+e2e/.fixtures.json

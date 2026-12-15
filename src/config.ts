@@ -48,6 +48,11 @@ export interface AppConfig {
   cdnBaseUrl: string;
   adKitStorageDir: string;
   kycMatchThreshold: number;
+  // --- Milestone 3
+  /** Play Store / App Store page for the deferred deep link; empty until the app ships (Milestone 4). */
+  appStoreUrl: string;
+  publicViewRateLimitPerMinute: number;
+  disputeRateLimitPerHour: number;
 }
 
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -81,6 +86,9 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     cdnBaseUrl: (process.env.CDN_BASE_URL ?? `http://localhost:${num('PORT', 8080)}/cdn`).replace(/\/$/, ''),
     adKitStorageDir: process.env.ADKIT_STORAGE_DIR ?? 'storage/cdn',
     kycMatchThreshold: num('KYC_MATCH_THRESHOLD', 0.85),
+    appStoreUrl: process.env.APP_STORE_URL ?? '',
+    publicViewRateLimitPerMinute: num('PUBLIC_VIEW_RATE_LIMIT_PER_MINUTE', 120),
+    disputeRateLimitPerHour: num('DISPUTE_RATE_LIMIT_PER_HOUR', 5),
     ...overrides,
   };
   if (cfg.authJwtSecret.length < 32) {

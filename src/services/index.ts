@@ -11,6 +11,7 @@ import { loadVerificationKey, type VerificationKey } from '../tokens/verificatio
 import { KycService } from './kycService.js';
 import { PassService } from './passService.js';
 import { PlotService } from './plotService.js';
+import { PublicService } from './publicService.js';
 
 type Log = { info: (o: object, m: string) => void; warn: (o: object, m: string) => void; error: (o: object, m: string) => void };
 
@@ -18,6 +19,7 @@ export interface Services {
   plots: PlotService;
   passes: PassService;
   kyc: KycService;
+  publicPages: PublicService;
   adKitWorker: AdKitWorker;
   storage: AdKitStorage;
   razorpay: RazorpayClient;
@@ -62,5 +64,6 @@ export async function createServices(d: ServiceDeps): Promise<Services> {
   };
   const kyc = new KycService(db, clock, config, plots, digilocker, onSnapshotSealed);
   const adKitWorker = new AdKitWorker({ db, clock, storage, passes, publicBaseUrl: config.publicBaseUrl, pollMs: config.workerPollMs, log });
-  return { plots, passes, kyc, adKitWorker, storage, razorpay, digilocker, verificationKey, onSnapshotSealed };
+  const publicPages = new PublicService(db, clock, config);
+  return { plots, passes, kyc, publicPages, adKitWorker, storage, razorpay, digilocker, verificationKey, onSnapshotSealed };
 }
