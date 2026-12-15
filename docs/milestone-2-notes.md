@@ -7,10 +7,15 @@ page and the Playwright suite are Milestone 3, so this milestone has no browser 
 
 ## Decisions and deviations from the blueprint
 
+Approved by the product owner on 15-Dec-2026: items 1, 2, 4 and 6 as written (exact GST to the
+paisa so invoice lines match GSTR-1; short code minted on capture; refunds revoke; broker and
+buyer tiers deferred). Offline mocks and Playwright starting in Milestone 3 are also approved. The
+data-source roadmap (signed PDF upload + aggregators first, direct API Setu later) is in
+[`data-acquisition-plan.md`](data-acquisition-plan.md).
+
 1. **Pricing is computed, not hard-coded.** Each tier is the blueprint's GST-exclusive base price plus
    18% GST, rounded to the paisa: ₹799 → ₹942.82 (94,282 paise), ₹1,299 → ₹1,532.82, ₹99 add-on →
-   ₹116.82. If you want round customer-facing prices (e.g. ₹943), tell me and I'll switch to
-   GST-inclusive list prices.
+   ₹116.82. Kept exact to the paisa so GST invoice line items reconcile with GSTR-1.
 2. **What `/passes/order` sells now:** `SINGLE_45D`, `SINGLE_90D` and `REFRESH_ADDON`.
    `BROKER_10_30D` (10 listing slots) and `BUYER_DEEPDIVE` need their own flows, so they return
    `422 TIER_NOT_AVAILABLE` for now.

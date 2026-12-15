@@ -11,6 +11,7 @@ seller-marketing platform for Karnataka.
 Full specification: [`docs/land_verification_blueprint.md`](docs/land_verification_blueprint.md).
 Decisions, deviations and UAT walkthroughs: [`docs/milestone-1-notes.md`](docs/milestone-1-notes.md),
 [`docs/milestone-2-notes.md`](docs/milestone-2-notes.md).
+Data-source roadmap (signed PDF upload + aggregators, then direct API Setu): [`docs/data-acquisition-plan.md`](docs/data-acquisition-plan.md).
 
 ## Stack
 
