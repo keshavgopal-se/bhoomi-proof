@@ -55,10 +55,11 @@ export async function createTestContext(overrides: Partial<AppConfig> = {}): Pro
 
 export async function resetState(ctx: TestContext): Promise<void> {
   await ctx.db.query(
-    `TRUNCATE kyc_verifications, render_jobs, razorpay_webhook_events, payment_orders,
+    `TRUNCATE lead_messages, leads, fieldpacks, official_documents, otp_challenges, kyc_verifications, render_jobs, razorpay_webhook_events, payment_orders,
               verification_events, listing_disputes, listing_passes, plot_media, ingestion_jobs,
               plot_snapshot_history, plot_verifications, users RESTART IDENTITY CASCADE`,
   );
+  await ctx.db.query(`DELETE FROM cadastral_parcels WHERE is_dev_dynamic`);
   await ctx.redis.flushdb();
   ctx.notifier.sent.length = 0;
   ctx.clock.set(new Date('2026-12-13T10:00:00Z'));

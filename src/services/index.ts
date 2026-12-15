@@ -12,6 +12,11 @@ import { KycService } from './kycService.js';
 import { PassService } from './passService.js';
 import { PlotService } from './plotService.js';
 import { PublicService } from './publicService.js';
+import { AuthService, MockOtpProvider, type OtpProvider } from './authService.js';
+import { FieldpackService } from './fieldpackService.js';
+import { ListingService } from './listingService.js';
+import { MediaService } from './mediaService.js';
+import { OfficialDocsService } from './officialDocsService.js';
 
 type Log = { info: (o: object, m: string) => void; warn: (o: object, m: string) => void; error: (o: object, m: string) => void };
 
@@ -20,6 +25,13 @@ export interface Services {
   passes: PassService;
   kyc: KycService;
   publicPages: PublicService;
+  auth: AuthService;
+  officialDocs: OfficialDocsService;
+  media: MediaService;
+  listings: ListingService;
+  fieldpacks: FieldpackService;
+  /** Never served publicly: uploaded PDFs, photos, field packs. */
+  privateStorage: AdKitStorage;
   adKitWorker: AdKitWorker;
   storage: AdKitStorage;
   razorpay: RazorpayClient;
@@ -39,6 +51,7 @@ export interface ServiceDeps {
   razorpay?: RazorpayClient;
   digilocker?: DigiLockerAdapter;
   storage?: AdKitStorage;
+  otpProvider?: OtpProvider;
 }
 
 export function razorpayFor(config: AppConfig): RazorpayClient {
@@ -65,5 +78,14 @@ export async function createServices(d: ServiceDeps): Promise<Services> {
   const kyc = new KycService(db, clock, config, plots, digilocker, onSnapshotSealed);
   const adKitWorker = new AdKitWorker({ db, clock, storage, passes, publicBaseUrl: config.publicBaseUrl, pollMs: config.workerPollMs, log });
   const publicPages = new PublicService(db, clock, config);
-  return { plots, passes, kyc, publicPages, adKitWorker, storage, razorpay, digilocker, verificationKey, onSnapshotSealed };
+  const privateStorage = new LocalDiskStorage(config.privateStorageDir, 'private:');
+  const auth = new AuthService(db, redis, clock, config, d.otpProvider ?? new MockOtpProvider(config.otpTestCode));
+  const officialDocs = new OfficialDocsService(db, clock, config, plots, privateStorage);
+  const media = new MediaService(db, clock, plots, privateStorage);
+  const listings = new ListingService(db, clock, plots, media, verificationKey, notifier);
+  const fieldpacks = new FieldpackService(db, clock, config, plots, listings, privateStorage, verificationKey);
+  return {
+    plots, passes, kyc, publicPages, adKitWorker, storage, razorpay, digilocker, verificationKey, onSnapshotSealed,
+    auth, officialDocs, media, listings, fieldpacks, privateStorage,
+  };
 }

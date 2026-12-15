@@ -25,6 +25,14 @@ export const E2E_ENV = {
   // Every browser in the suite shares 127.0.0.1, so lift the per-IP limits here only.
   PUBLIC_VIEW_RATE_LIMIT_PER_MINUTE: '100000',
   DISPUTE_RATE_LIMIT_PER_HOUR: '100000',
+  OTP_IP_RATE_LIMIT_PER_HOUR: '100000',
+  OTP_VERIFY_IP_RATE_LIMIT: '100000',
+  SUBMIT_RATE_LIMIT_PER_MINUTE: '100000',
+  // Milestone 4: the mobile app's web build is served by the API at /app (same origin).
+  MOBILE_WEB_DIR: 'mobile/dist',
+  PRIVATE_STORAGE_DIR: 'test-results/e2e-private',
+  DEV_DYNAMIC_PLOT_FALLBACK: 'true',
+  CORS_ORIGINS: '',
 };
 
 export default defineConfig({

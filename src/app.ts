@@ -26,6 +26,7 @@ import path from 'node:path';
 import { DISPUTE_REASONS } from './services/publicService.js';
 import { renderPublicPage, renderSimplePage } from './web/publicPage.js';
 import type { Lang } from './i18n/index.js';
+import { registerMobileRoutes } from './routes/mobile.js';
 
 const requireFromHere = createRequire(import.meta.url);
 const FONT_FILES: Record<string, string> = {
@@ -109,7 +110,7 @@ const SubmitSchema = z
     }
   });
 
-function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
+export function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
   const r = schema.safeParse(body);
   if (!r.success) {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Request body is invalid', {
@@ -307,7 +308,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return htmlPage(reply, 200, (nonce) =>
       renderSimplePage({
         nonce, lang, titleKey: 'open.title', bodyKey: 'open.soon', testid: 'open-app-page',
-        links: [{ href: target.verification_url, key: 'open.back', primary: true, testid: 'back-to-verification' }],
+        links: [
+          { href: `bhoomiproof://v/${encodeURIComponent((req.params as { shortCode: string }).shortCode)}`, key: 'open.launch_app', testid: 'launch-app' },
+          { href: target.verification_url, key: 'open.back', primary: true, testid: 'back-to-verification' },
+        ],
       }),
     );
   });
@@ -330,6 +334,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const body = parseBody(z.object({ outcome: z.enum(['RESOLVED_VALID', 'REVOKED_CONFIRMED']) }).strict(), req.body);
     return publicPages.resolveDispute(admin.userId, (req.params as { disputeId: string }).disputeId, body.outcome);
   });
+
+  // --- Milestone 4: mobile app API ---------------------------------------------------------
+  await registerMobileRoutes(app, { config, db, redis, clock, services: deps.services, actorOf, langOf });
 
   // --- State capability lookup (Geo-Fence) -------------------------------------------------
   app.get('/api/v1/geo/capabilities', async (req) => {

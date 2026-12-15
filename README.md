@@ -1,4 +1,4 @@
-# BhoomiProof — backend and public page (Milestones 1–3)
+# BhoomiProof — backend, public page and mobile app (Milestones 1–4)
 
 **BhoomiProof** (`https://bhoomiproof.in`) is an offline-first, geo-verified land due-diligence and
 seller-marketing platform for Karnataka.
@@ -10,7 +10,8 @@ seller-marketing platform for Karnataka.
 
 Full specification: [`docs/land_verification_blueprint.md`](docs/land_verification_blueprint.md).
 Decisions, deviations and UAT walkthroughs: [`docs/milestone-1-notes.md`](docs/milestone-1-notes.md),
-[`docs/milestone-2-notes.md`](docs/milestone-2-notes.md), [`docs/milestone-3-notes.md`](docs/milestone-3-notes.md).
+[`docs/milestone-2-notes.md`](docs/milestone-2-notes.md), [`docs/milestone-3-notes.md`](docs/milestone-3-notes.md),
+[`docs/milestone-4-notes.md`](docs/milestone-4-notes.md).
 Data-source roadmap (signed PDF upload + aggregators, then direct API Setu): [`docs/data-acquisition-plan.md`](docs/data-acquisition-plan.md).
 
 ## Stack
@@ -70,6 +71,23 @@ Milestone 2 adds `jose` (ES256), Razorpay Orders API, `@napi-rs/canvas` (Skia + 
 | `GET` | `/cdn/adkit/{short_code}/v{n}-{feed\|story}-{en\|kn}.png` | Local stand-in for the CDN. |
 | dev | `/api/v1/dev/razorpay/simulate`, `/api/v1/dev/adkit/run-now` | Admin only: deliver a correctly signed webhook; render queued ad kits now. |
 
+## What Milestone 4 adds
+
+The offline-first app in [`mobile/`](mobile) (Expo, Android / iOS / web): phone OTP sign-in (mock code
+`123456`), Perimeter Walk and Single-Point Pin capture with a live 5 m boundary vibration, an encrypted
+SQLCipher / IndexedDB outbox with Wi-Fi background sync, offline `.fieldpack` maps (PMTiles) with an
+on-device ES256 badge check, geo-locked photos, FLAG_SECURE + watermarked reports, Path A signed PDF
+upload (`POST /api/v1/plots/{plot_id}/upload-official-docs`), and buyer leads, chat and site visits.
+`DEV_DYNAMIC_PLOT_FALLBACK=true` wraps a mock cadastral boundary around any real walk in Karnataka for
+field testing. Details and UAT: [`docs/milestone-4-notes.md`](docs/milestone-4-notes.md).
+
+```bash
+(cd mobile && npm install)             # once
+npm run docs:fixtures                  # sample signed PDFs in uat/official-docs/
+npm run test:e2e                       # builds the app's web version, then Playwright on 3 devices
+npm run uat:m4                         # with npm run dev running (DEV_DYNAMIC_PLOT_FALLBACK=true)
+```
+
 ## What Milestone 3 adds
 
 The public verification page buyers reach from the QR code: `GET /v/{short_code}`, server-rendered,
@@ -81,7 +99,7 @@ decisions and the UAT walkthrough: [`docs/milestone-3-notes.md`](docs/milestone-
 
 ```bash
 npx playwright install chromium webkit   # once
-npx playwright test                      # 57 E2E runs: desktop Chrome, Pixel 7, iPhone 14 (WebKit)
+npm run test:e2e                         # E2E on desktop Chrome, Pixel 7, iPhone 14 (WebKit)
 npm run uat:m3                           # with npm run dev running: one listing in every public state
 ```
 
@@ -92,7 +110,7 @@ cp .env.example .env            # once
 npm install                     # once
 docker compose up -d --wait     # PostgreSQL 15 + PostGIS 3.5 on :5432, Redis 7 on :6379
 npm run db:setup                # migrations + mock seed data (re-runnable)
-npm test                        # 247 unit + integration tests (uses database bhoomiproof_test, Redis db 15)
+npm test                        # unit + integration tests (uses database bhoomiproof_test, Redis db 15)
 npm run dev                     # API + in-process worker on http://localhost:8080
 ```
 

@@ -12,6 +12,7 @@ import { t, type Lang } from '../i18n/index.js';
 import { maxAttemptsForWindow } from '../ingestion/backoff.js';
 import { CircuitBreaker } from '../ingestion/circuitBreaker.js';
 import { SOURCES, type SourceName } from '../ingestion/types.js';
+import { createDevDynamicParcel } from '../spatial/devDynamicParcel.js';
 import {
   assertValidCaptureGeometry,
   gpsAreaSqm,
@@ -148,8 +149,18 @@ export class PlotService {
       });
     }
 
-    const { survey, hissa } = splitSurvey(input.survey_no, input.hissa_no);
-    const parcel = await resolveParcel(this.db, capture, survey, hissa);
+    let { survey, hissa } = splitSurvey(input.survey_no, input.hissa_no);
+    let parcel;
+    try {
+      parcel = await resolveParcel(this.db, capture, survey, hissa);
+    } catch (err) {
+      // Dev field testing: wrap a mock Dishaank parcel around a real-world capture (never in production).
+      if (!(this.config.devDynamicPlotFallback && err instanceof ApiError && err.code === 'PARCEL_NOT_FOUND')) throw err;
+      await createDevDynamicParcel(this.db, capture, actor.userId, survey, hissa);
+      parcel = await resolveParcel(this.db, capture, undefined, undefined);
+      survey = parcel.survey_number;
+      hissa = parcel.hissa_number ?? undefined;
+    }
     // Preliminary lock (RTC area / un-phodied facts arrive with the BHOOMI job, which re-validates).
     const v = await validateCapture(this.db, capture, parcel, null, false);
     const overlapping = await overlappingSurveyNumbers(this.db, capture, parcel);

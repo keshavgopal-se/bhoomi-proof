@@ -53,6 +53,29 @@ export interface AppConfig {
   appStoreUrl: string;
   publicViewRateLimitPerMinute: number;
   disputeRateLimitPerHour: number;
+  // --- Milestone 4
+  /** SMS OTP provider. 'mock' sends nothing and accepts otpTestCode; never allowed in production. */
+  otpProvider: 'mock';
+  otpTestCode: string;
+  otpTtlSeconds: number;
+  /** OTP requests allowed per client IP per hour (SMS pumping protection). */
+  otpIpRateLimitPerHour: number;
+  /** OTP verify attempts allowed per client IP per 10 minutes. */
+  otpVerifyIpRateLimit: number;
+  /** Wrap a mock Dishaank parcel around live GPS captures that hit no seeded parcel (dev field testing only). */
+  devDynamicPlotFallback: boolean;
+  /** Private storage for uploaded PDFs, site photos and field packs (S3/GCS private bucket in production). */
+  privateStorageDir: string;
+  /** PEM bundle of CA certificates trusted to sign official i-RTC / i-MR / Kaveri EC PDFs. */
+  officialDocTrustedCaPem: string | null;
+  /** Dev/test only: also trust the local BhoomiProof DEV document-signing CA (generated in devKeyDir). */
+  officialDocTrustDevCa: boolean;
+  /** Optional XYZ raster imagery template ({z}/{x}/{y}) for field packs; empty = rendered basemap tiles. */
+  fieldpackImageryUrl: string;
+  /** Exported web build of the mobile app, served at /app in dev and E2E only. */
+  mobileWebDir: string;
+  /** Extra browser origins allowed to call the API (Expo web dev server). Dev only. */
+  corsOrigins: string[];
 }
 
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -89,6 +112,18 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     appStoreUrl: process.env.APP_STORE_URL ?? '',
     publicViewRateLimitPerMinute: num('PUBLIC_VIEW_RATE_LIMIT_PER_MINUTE', 120),
     disputeRateLimitPerHour: num('DISPUTE_RATE_LIMIT_PER_HOUR', 5),
+    otpProvider: 'mock',
+    otpTestCode: process.env.OTP_TEST_CODE ?? '123456',
+    otpTtlSeconds: num('OTP_TTL_SECONDS', 300),
+    otpIpRateLimitPerHour: num('OTP_IP_RATE_LIMIT_PER_HOUR', 20),
+    otpVerifyIpRateLimit: num('OTP_VERIFY_IP_RATE_LIMIT', 30),
+    devDynamicPlotFallback: nodeEnv !== 'production' && process.env.DEV_DYNAMIC_PLOT_FALLBACK === 'true',
+    privateStorageDir: process.env.PRIVATE_STORAGE_DIR ?? 'storage/private',
+    officialDocTrustedCaPem: process.env.OFFICIAL_DOC_TRUSTED_CA_PEM?.replace(/\\n/g, '\n') || null,
+    officialDocTrustDevCa: nodeEnv !== 'production' && (process.env.OFFICIAL_DOC_TRUST_DEV_CA ?? 'true') === 'true',
+    fieldpackImageryUrl: process.env.FIELDPACK_IMAGERY_URL ?? '',
+    mobileWebDir: nodeEnv === 'production' ? '' : (process.env.MOBILE_WEB_DIR ?? ''),
+    corsOrigins: nodeEnv === 'production' ? [] : (process.env.CORS_ORIGINS ?? 'http://localhost:8081').split(',').map((o) => o.trim()).filter(Boolean),
     ...overrides,
   };
   if (cfg.authJwtSecret.length < 32) {
@@ -103,7 +138,9 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   if (cfg.razorpayMode === 'live' && (!cfg.razorpayKeyId || !cfg.razorpayKeySecret)) {
     throw new Error('RAZORPAY_MODE=live needs RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET');
   }
+  if (!/^[0-9]{6}$/.test(cfg.otpTestCode)) throw new Error('OTP_TEST_CODE must be 6 digits');
   if (cfg.nodeEnv === 'production') {
+    if (cfg.otpProvider === 'mock') throw new Error('Production needs a real SMS OTP provider (OTP_PROVIDER)');
     if (cfg.razorpayMode !== 'live') throw new Error('Production must use RAZORPAY_MODE=live');
     if (!cfg.verificationJwtPrivateKeyPem) throw new Error('Production needs VERIFICATION_JWT_PRIVATE_KEY_PEM');
   }

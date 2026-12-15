@@ -90,5 +90,6 @@
   "open.body": "The app shows the full survey map and lets you contact the seller. Install it and this listing opens automatically.",
   "open.soon": "The BhoomiProof app is coming soon. Until then, keep this verification link to check the record.",
   "open.store": "Get the app",
-  "open.back": "Back to the verification"
+  "open.back": "Back to the verification",
+  "open.launch_app": "Already have the app? Open this listing in it"
 }

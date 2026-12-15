@@ -1,4 +1,6 @@
 import type { Queryable } from '../../db.js';
+import { devDynamicRtc } from '../../spatial/devDynamicParcel.js';
+import { OfficialDocsBhoomiAdapter, OfficialDocsKaveriAdapter } from './officialDocsAdapters.js';
 import type { OutageSwitch } from '../outage.js';
 import { GovtSourceError, type GovtSourceAdapter, type PlotContext, type SourceName } from '../types.js';
 import {
@@ -81,13 +83,22 @@ export class MockDishaankAdapter extends MockAdapter<DishaankResult> {
 }
 
 export interface BhoomiResult extends MockRtc {
-  source: 'MOCK_API_SETU_LANDRECORDSKAR';
+  source: 'MOCK_API_SETU_LANDRECORDSKAR' | 'MOCK_DEV_FIELD_TEST' | 'OFFICIAL_SIGNED_PDF';
   rtc_pdf_fallback_used: boolean;
 }
 
 export class MockBhoomiAdapter extends MockAdapter<BhoomiResult> {
   readonly source = 'BHOOMI' as const;
+  constructor(
+    outages: OutageSwitch,
+    private readonly db: Queryable,
+    latencyMs = 0,
+  ) {
+    super(outages, latencyMs);
+  }
   protected async respond(ctx: PlotContext): Promise<BhoomiResult> {
+    const dynamic = await devDynamicRtc(this.db, ctx.village, ctx.survey_number, ctx.hissa_number);
+    if (dynamic) return { ...dynamic, source: 'MOCK_DEV_FIELD_TEST', rtc_pdf_fallback_used: false };
     const record = findMockRtc(ctx.village, ctx.survey_number, ctx.hissa_number);
     if (!record) throw new GovtSourceError('BHOOMI', 404, 'HTTP_404', 'RTC not found on Bhoomi');
     return { ...structuredClone(record), source: 'MOCK_API_SETU_LANDRECORDSKAR', rtc_pdf_fallback_used: false };
@@ -95,7 +106,7 @@ export class MockBhoomiAdapter extends MockAdapter<BhoomiResult> {
 }
 
 export interface KaveriResult {
-  source: 'MOCK_KAVERI_2';
+  source: 'MOCK_KAVERI_2' | 'OFFICIAL_SIGNED_PDF';
   period_years: number;
   transactions: MockEcTransaction[];
   guidance_value_inr_per_acre: number;
@@ -162,8 +173,9 @@ export class MockIsroVedasAdapter extends MockAdapter<IsroResult> {
 export function createMockAdapters(db: Queryable, outages: OutageSwitch, latencyMs = 0) {
   return {
     DISHAANK: new MockDishaankAdapter(outages, db, latencyMs),
-    BHOOMI: new MockBhoomiAdapter(outages, latencyMs),
-    KAVERI: new MockKaveriAdapter(outages, latencyMs),
+    // Path A: a plot with accepted signed PDFs reads BHOOMI / KAVERI from them instead of the portal.
+    BHOOMI: new OfficialDocsBhoomiAdapter(db, new MockBhoomiAdapter(outages, db, latencyMs)),
+    KAVERI: new OfficialDocsKaveriAdapter(db, new MockKaveriAdapter(outages, latencyMs)),
     ISRO_VEDAS: new MockIsroVedasAdapter(outages, latencyMs),
   } satisfies Record<SourceName, GovtSourceAdapter>;
 }

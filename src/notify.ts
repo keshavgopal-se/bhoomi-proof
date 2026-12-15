@@ -4,7 +4,7 @@
  */
 export interface PushMessage {
   userId: string;
-  kind: 'SYNC_COMPLETE' | 'SYNC_FAILED' | 'PASS_ACTIVE';
+  kind: 'SYNC_COMPLETE' | 'SYNC_FAILED' | 'PASS_ACTIVE' | 'NEW_LEAD' | 'SITE_VISIT' | 'CHAT_MESSAGE';
   plotId: string;
   title: string;
   body: string;

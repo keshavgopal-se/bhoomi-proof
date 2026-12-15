@@ -10,3 +10,13 @@ uat/
 .keys/
 storage/
 e2e/.fixtures.json
+
+# Milestone 4
+mobile/dist/
+mobile/.expo/
+mobile/android/
+mobile/ios/
+storage/private/
+uat/official-docs/
+e2e/.fixtures.json
+mobile/public/maplibre-gl-worker.mjs
