@@ -2,6 +2,8 @@ import pg from 'pg';
 
 // NUMERIC -> JS number (values here are areas, ratios and percentages, well inside double precision).
 pg.types.setTypeParser(pg.types.builtins.NUMERIC, (v) => (v === null ? null : Number(v)));
+// DATE columns stay calendar dates ('2026-12-19'); a JS Date would shift them to the previous day in UTC.
+pg.types.setTypeParser(pg.types.builtins.DATE, (v) => v);
 pg.types.setTypeParser(pg.types.builtins.INT8, (v) => (v === null ? null : Number(v)));
 
 export type Db = pg.Pool;

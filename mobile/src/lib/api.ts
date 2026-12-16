@@ -34,7 +34,7 @@ export async function api<T = any>(path: string, init: { method?: string; body?:
   try {
     res = await fetch(`${apiBase()}${path}`, { method: init.method ?? (body ? 'POST' : 'GET'), headers, body, signal: ctl.signal });
   } catch (e) {
-    throw new ApiError(0, 'NETWORK', 'No connection', null);
+    throw new ApiError(0, 'NETWORK', `No connection (${e instanceof Error ? e.message : String(e)})`, null);
   } finally {
     clearTimeout(timer);
   }

@@ -1,7 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import * as Linking from 'expo-linking';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Platform, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { App as AppContext, deepLinkRoute, pathToRoute, routeToPath, type Route, type User } from './src/lib/app';
 import { api, setApiLang, setToken } from './src/lib/api';
@@ -88,6 +88,17 @@ export default function App() {
     }
     setStack((s) => (s.length > 1 ? s.slice(0, -1) : [{ name: 'home' }]));
   }, [stack.length]);
+
+  // Android hardware/gesture back walks the in-app stack; only the root screen exits the app.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (stack.length <= 1) return false;
+      back();
+      return true;
+    });
+    return () => sub.remove();
+  }, [back, stack.length]);
 
   useEffect(() => {
     if (Platform.OS !== 'web') return;

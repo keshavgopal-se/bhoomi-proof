@@ -16,8 +16,8 @@ export function Leads() {
           <Card>
             <Row>
               <Text style={{ fontWeight: '700', flex: 1 }}>
-                Sy. {l.survey_number}
-                {l.hissa_number ? `/${l.hissa_number}` : ''} · {l.village} · {l.other_name ?? ''}
+                Sy. {l.survey} · {l.village}
+                {l.other_first_name ? ` · ${l.other_first_name}` : ''}
               </Text>
               <Chip label={l.my_side} tone="blue" />
               {l.unread ? <Chip label={`${l.unread}`} tone="red" testID="unread" /> : null}

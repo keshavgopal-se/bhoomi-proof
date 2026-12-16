@@ -5,6 +5,7 @@ import { Body, Btn, Card, Chip, COLORS, ErrorText, H2, Row, Screen } from '../co
 import { ApiError, api } from '../lib/api';
 import { useApp } from '../lib/app';
 import { useCachedGet } from '../lib/cache';
+import { formFileFromUri } from '../lib/uploadFile';
 import { useT, type Key } from '../lib/i18n';
 
 const SLOTS: { field: 'rtc' | 'mutation_register' | 'ec'; label: Key }[] = [
@@ -39,7 +40,7 @@ export function Docs({ id }: { id: string }) {
       const form = new FormData();
       for (const [field, f] of Object.entries(picked)) {
         if (!f) continue;
-        form.append(field, Platform.OS === 'web' ? (f.file as File) : ({ uri: f.uri, name: f.name, type: 'application/pdf' } as any));
+        form.append(field, formFileFromUri(f.uri, f.name, 'application/pdf', f.file));
       }
       setResult(await api(`/api/v1/plots/${id}/upload-official-docs`, { form, timeoutMs: 90000 }));
       setPicked({});

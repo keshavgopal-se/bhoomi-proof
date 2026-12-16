@@ -310,9 +310,9 @@ export class ListingService {
       [plotId],
     );
     const bySource = await this.db.query<{ utm_source: string; n: number }>(
-      `SELECT COALESCE(e.utm_source, 'direct') AS utm_source, COUNT(*)::int AS n
+      `SELECT CASE WHEN e.event_type = 'APP_LISTING_VIEW' THEN 'app' ELSE COALESCE(e.utm_source, 'direct') END AS utm_source, COUNT(*)::int AS n
          FROM verification_events e JOIN listing_passes l ON l.pass_id = e.pass_id
-        WHERE l.plot_id = $1 AND e.event_type IN ('PUBLIC_WEB_VIEW', 'QR_SCAN') GROUP BY 1 ORDER BY 2 DESC`,
+        WHERE l.plot_id = $1 AND e.event_type IN ('PUBLIC_WEB_VIEW', 'QR_SCAN', 'APP_LISTING_VIEW') GROUP BY 1 ORDER BY 2 DESC`,
       [plotId],
     );
     const daily = await this.db.query<{ day: string; views: number; leads: number }>(
@@ -331,6 +331,7 @@ export class ListingService {
     );
     const t = Object.fromEntries(byType.rows.map((r) => [r.event_type, r.n]));
     const views = (t.PUBLIC_WEB_VIEW ?? 0) + (t.QR_SCAN ?? 0);
+    const allViews = views + (t.APP_LISTING_VIEW ?? 0);
     const igClicks = bySource.rows.filter((r) => r.utm_source.startsWith('ig')).reduce((a, r) => a + r.n, 0);
     return {
       plot_id: plotId,
@@ -345,7 +346,8 @@ export class ListingService {
         chat_messages: t.CHAT_MESSAGE ?? 0,
         disputes: t.DISPUTE_REPORTED ?? 0,
       },
-      lead_conversion_pct: views ? Math.round(((leads.rows[0]!.total) / views) * 1000) / 10 : 0,
+      // Every view counts, whether it came through the public page, a QR scan or the app.
+      lead_conversion_pct: allViews ? Math.round((leads.rows[0]!.total / allViews) * 1000) / 10 : 0,
       by_source: bySource.rows,
       daily: daily.rows,
     };

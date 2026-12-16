@@ -55,7 +55,7 @@ export function Listing({ id }: { id: string }) {
             ) : null}
             <ReportBody r={{ ...r, location: { ...r.location, survey: r.gated.survey } }} />
             <Body muted testID="disclaimer">{r.disclaimer?.[user.preferred_lang] ?? r.disclaimer?.en}</Body>
-            <Watermark lines={['BhoomiProof', user.phone_masked, r.proof_id ?? '', new Date().toISOString().slice(0, 16)]} />
+            <Watermark lines={['BhoomiProof', user.phone_masked, r.proof_id ?? '', `${new Date(Date.now() + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ')} IST`]} />
           </View>
         ) : null}
         {r?.gated && !r.is_seller ? (

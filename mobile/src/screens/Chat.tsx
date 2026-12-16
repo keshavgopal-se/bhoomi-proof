@@ -10,6 +10,9 @@ import { enqueue, useSyncState } from '../lib/sync';
 import { uuid } from '../lib/uuid';
 import { openVault } from '../storage/vault';
 
+/** HH:MM in India time, without relying on the device's time zone or Intl data. */
+const istTime = (iso: string) => new Date(Date.parse(iso) + 330 * 60000).toISOString().slice(11, 16);
+
 export function Chat({ id }: { id: string }) {
   const t = useT();
   const { back } = useApp();
@@ -69,7 +72,7 @@ export function Chat({ id }: { id: string }) {
         {(d?.messages ?? []).map((m: any) => (
           <View key={m.message_id} testID={m.mine ? 'msg-mine' : 'msg-theirs'} style={{ alignSelf: m.mine ? 'flex-end' : 'flex-start', maxWidth: '82%', backgroundColor: m.mine ? '#d8efe0' : '#fff', padding: 10, borderRadius: 12 }}>
             <Text style={{ color: COLORS.ink }}>{m.body}</Text>
-            <Text style={{ fontSize: 10, color: COLORS.grey }}>{String(m.created_at).slice(11, 16)}</Text>
+            <Text style={{ fontSize: 10, color: COLORS.grey }}>{istTime(m.created_at)}</Text>
           </View>
         ))}
         {outgoing.filter((o) => !sent.has(o.body)).map((o) => (
