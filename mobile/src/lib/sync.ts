@@ -100,6 +100,9 @@ async function send(item: OutboxItem): Promise<void> {
       form.append("lng", String(item.payload.lng));
       form.append("accuracy_m", String(item.payload.accuracy_m ?? 10));
       form.append("captured_at", item.payload.captured_at);
+      for (const k of ["heading_deg", "heading_true_north", "heading_accuracy", "altitude_m"] as const) {
+        if (item.payload[k] !== null && item.payload[k] !== undefined) form.append(k, String(item.payload[k]));
+      }
       form.append("photo", formFile(item.blob!, "photo.jpg", "image/jpeg"));
       await api(`/api/v1/plots/${plotId}/media`, { form, timeoutMs: 60000 });
       return;

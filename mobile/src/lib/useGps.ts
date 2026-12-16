@@ -17,7 +17,7 @@ export function useGps(active = true) {
     let poll: ReturnType<typeof setInterval> | null = null;
     const emit = (loc: Location.LocationObject) => {
       lastAt = Date.now();
-      const f: Fix = { lat: loc.coords.latitude, lng: loc.coords.longitude, accuracy: loc.coords.accuracy ?? null, at: loc.timestamp };
+      const f: Fix = { lat: loc.coords.latitude, lng: loc.coords.longitude, accuracy: loc.coords.accuracy ?? null, at: loc.timestamp, altitude: loc.coords.altitude ?? null };
       setFix(f);
       for (const l of listeners.current) l(f);
     };
@@ -39,7 +39,7 @@ export function useGps(active = true) {
         poll = setInterval(() => {
           if (Date.now() - lastAt < 900) return;
           navigator.geolocation.getCurrentPosition(
-            (p) => emit({ coords: { latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: p.timestamp }),
+            (p) => emit({ coords: { latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy, altitude: p.coords.altitude, altitudeAccuracy: null, heading: null, speed: null }, timestamp: p.timestamp }),
             () => {},
             { enableHighAccuracy: true, maximumAge: 0, timeout: 5000 },
           );

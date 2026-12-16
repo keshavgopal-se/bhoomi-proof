@@ -55,14 +55,39 @@ export function buildStyle(opts: { vectorUrl?: string; imageryUrl?: string; onli
   layers.push(
     { id: 'live-track', type: 'line', source: 'live', filter: ['==', ['get', 'kind'], 'track'], paint: { 'line-color': '#00e5ff', 'line-width': 3 } },
     { id: 'live-official', type: 'line', source: 'live', filter: ['==', ['get', 'kind'], 'official'], paint: { 'line-color': '#ffd400', 'line-width': 3 } },
+    { id: 'live-photo-dir', type: 'line', source: 'live', filter: ['==', ['get', 'kind'], 'photo-dir'], paint: { 'line-color': '#ff4fa3', 'line-width': 3 } },
+    { id: 'live-photo', type: 'circle', source: 'live', filter: ['==', ['get', 'kind'], 'photo'], paint: { 'circle-radius': 6, 'circle-color': '#ff4fa3', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } },
     { id: 'live-pin', type: 'circle', source: 'live', filter: ['==', ['get', 'kind'], 'pin'], paint: { 'circle-radius': 8, 'circle-color': COLORS.saffron, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } },
     { id: 'live-me', type: 'circle', source: 'live', filter: ['==', ['get', 'kind'], 'me'], paint: { 'circle-radius': 6, 'circle-color': COLORS.blue, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } },
   );
   return { version: 8, sources, layers };
 }
 
-export function liveFeatures(opts: { track?: [number, number][]; pin?: [number, number] | null; me?: [number, number] | null; official?: any }) {
+export interface PhotoPin {
+  lat: number;
+  lng: number;
+  heading_deg?: number | null;
+}
+
+/** Point this many metres from p along a bearing (flat-earth; fine at plot scale). */
+function ahead(p: PhotoPin, deg: number, m: number): [number, number] {
+  const r = (deg * Math.PI) / 180;
+  const dLat = (m * Math.cos(r)) / 111320;
+  const dLng = (m * Math.sin(r)) / (111320 * Math.cos((p.lat * Math.PI) / 180));
+  return [p.lng + dLng, p.lat + dLat];
+}
+
+export function liveFeatures(opts: { track?: [number, number][]; pin?: [number, number] | null; me?: [number, number] | null; official?: any; photos?: PhotoPin[] }) {
   const features: any[] = [];
+  for (const ph of opts.photos ?? []) {
+    if (ph.heading_deg != null) {
+      const tip = ahead(ph, ph.heading_deg, 12);
+      // Line with a small arrowhead at the tip.
+      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[ph.lng, ph.lat], tip] }, properties: { kind: 'photo-dir' } });
+      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [ahead({ lat: tip[1], lng: tip[0] }, ph.heading_deg + 150, 4), tip, ahead({ lat: tip[1], lng: tip[0] }, ph.heading_deg - 150, 4)] }, properties: { kind: 'photo-dir' } });
+    }
+    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [ph.lng, ph.lat] }, properties: { kind: 'photo' } });
+  }
   if (opts.official) features.push({ type: 'Feature', geometry: opts.official, properties: { kind: 'official' } });
   if (opts.track && opts.track.length > 1) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: opts.track }, properties: { kind: 'track' } });
   if (opts.pin) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: opts.pin }, properties: { kind: 'pin' } });

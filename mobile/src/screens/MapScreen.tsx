@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { OfflineBadge } from '../components/Badge';
+import { Compass } from '../components/Compass';
 import FieldMap from '../components/FieldMap';
 import { Body, Card, Chip, H2, Row, Screen } from '../components/ui';
 import { useApp } from '../lib/app';
@@ -9,12 +10,14 @@ import type { PackContents, PackMeta } from '../lib/fieldpackTypes';
 import { useT } from '../lib/i18n';
 import { liveFeatures } from '../lib/mapStyle';
 import { useGps } from '../lib/useGps';
+import { useHeading } from '../lib/useHeading';
 
 /** Offline map from a downloaded pack, with the signed report's badge checked on the device. */
 export function MapScreen({ id }: { id: string }) {
   const t = useT();
   const { back } = useApp();
   const gps = useGps();
+  const heading = useHeading();
   const [meta, setMeta] = useState<PackMeta | null>(null);
   const [contents, setContents] = useState<PackContents | null>(null);
   useEffect(() => {
@@ -33,6 +36,9 @@ export function MapScreen({ id }: { id: string }) {
         <Chip label={meta.manifest.imagery_source} tone="saffron" />
       </Row>
       <FieldMap packId={id} overlay={contents.overlay} center={meta.manifest.center} zoom={meta.manifest.kind === 'PLOT' ? 17 : 13} live={liveFeatures({ me: gps.fix ? [gps.fix.lng, gps.fix.lat] : null })} height={420} testID="offline-map" imageryAttribution={meta.manifest.imagery_attribution} />
+      <Row style={{ alignItems: 'center' }}>
+        <Compass heading={heading} size={72} testID="map-compass" />
+      </Row>
       {report ? (
         <Card testID="pack-report">
           <H2>Sy. {report.report?.en?.location?.survey ?? ''}</H2>

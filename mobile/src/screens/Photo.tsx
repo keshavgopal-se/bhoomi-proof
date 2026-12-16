@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
+import { Compass } from '../components/Compass';
 import { PhotoCapture } from '../components/PhotoCapture';
 import { SyncBar } from '../components/SyncBar';
-import { Body, Card, Chip, COLORS, H2, Screen } from '../components/ui';
+import { Body, Card, Chip, COLORS, H2, Row, Screen } from '../components/ui';
 import { useApp } from '../lib/app';
 import { parcelAt } from '../lib/fieldpack';
 import { polygonRings, signedDistanceM, type LngLat } from '../lib/geo';
 import { useT } from '../lib/i18n';
 import { enqueue, useSyncState } from '../lib/sync';
 import { useGps } from '../lib/useGps';
+import { useHeading } from '../lib/useHeading';
 import { uuid } from '../lib/uuid';
 import { openVault } from '../storage/vault';
 
@@ -24,6 +26,7 @@ export function Photo({ id }: { id: string }) {
   const t = useT();
   const { back } = useApp();
   const gps = useGps();
+  const heading = useHeading();
   const sync = useSyncState();
   const [boundary, setBoundary] = useState<LngLat[][][] | null>(null);
   const [taken, setTaken] = useState(0);
@@ -66,11 +69,38 @@ export function Photo({ id }: { id: string }) {
     await enqueue({
       id: mediaId,
       kind: 'UPLOAD_PHOTO',
-      payload: { plot_id: plotId, capture_uuid: isCapture ? id.slice(2) : null, client_media_uuid: mediaId, lat: f.lat, lng: f.lng, accuracy_m: f.accuracy ?? 10, captured_at: new Date().toISOString() },
+      payload: {
+        plot_id: plotId,
+        capture_uuid: isCapture ? id.slice(2) : null,
+        client_media_uuid: mediaId,
+        lat: f.lat,
+        lng: f.lng,
+        accuracy_m: f.accuracy ?? 10,
+        captured_at: new Date().toISOString(),
+        heading_deg: heading.deg !== null ? Math.round(heading.deg * 10) / 10 % 360 : null,
+        heading_true_north: heading.deg !== null ? heading.trueNorth : null,
+        heading_accuracy: heading.deg !== null ? heading.accuracy : null,
+        altitude_m: f.altitude != null ? Math.round(f.altitude * 10) / 10 : null,
+      },
       blob: bytes,
       depends_on: isCapture && !plotId ? id.slice(2) : null,
     });
     setTaken((n) => n + 1);
+  };
+
+  // EXIF the camera writes on Android/iOS; the server checks it against the reported position.
+  const exifTags = () => {
+    const f = gps.fix;
+    if (!f) return {};
+    const tags: Record<string, unknown> = {
+      GPSLatitude: Math.abs(f.lat),
+      GPSLatitudeRef: f.lat >= 0 ? 'N' : 'S',
+      GPSLongitude: Math.abs(f.lng),
+      GPSLongitudeRef: f.lng >= 0 ? 'E' : 'W',
+    };
+    if (f.altitude != null) Object.assign(tags, { GPSAltitude: Math.abs(f.altitude), GPSAltitudeRef: f.altitude < 0 ? 1 : 0 });
+    if (heading.deg !== null) Object.assign(tags, { GPSImgDirection: heading.deg, GPSImgDirectionRef: heading.trueNorth ? 'T' : 'M' });
+    return tags;
   };
 
   return (
@@ -82,11 +112,15 @@ export function Photo({ id }: { id: string }) {
             {outsideM === null ? 'GPS…' : inside ? `🔓 ${t('photo_ok')}` : accOk ? `🔒 ${t('photo_outside', { m: outsideM.toFixed(0) })}` : `🔒 ${t('gps_acc', { m: Math.round(gps.fix?.accuracy ?? 0) })}`}
           </Text>
         </Card>
-        <PhotoCapture enabled={inside} label={`📷 ${t('take_photo')}`} onPhoto={onPhoto} />
+        <Row style={{ alignItems: 'center' }}>
+          <Compass heading={heading} size={80} testID="photo-compass" />
+          <Body muted style={{ flex: 1 }}>{t('photo_tags_help')}</Body>
+        </Row>
+        <PhotoCapture enabled={inside} label={`📷 ${t('take_photo')}`} onPhoto={onPhoto} exif={exifTags} />
         {taken ? <Chip label={`📷 ${taken} · ${t('pending_n', { n: sync.pending })}`} tone="saffron" testID="photos-queued" /> : null}
         <Card>
           <H2>{t('add_photo')}</H2>
-          <Body muted>Max 5 photos per plot. Each photo is stamped with the survey number, village, time and GPS by the server.</Body>
+          <Body muted>Max 5 photos per plot. Each photo is stamped with the survey number, village, time, GPS and compass direction by the server.</Body>
         </Card>
       </Screen>
     </View>

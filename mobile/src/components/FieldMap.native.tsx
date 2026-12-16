@@ -29,6 +29,8 @@ export default function FieldMap({ packId, overlay, center, zoom = 17, live, hei
         <GeoJSONSource id="live" data={live ?? { type: 'FeatureCollection', features: [] }}>
           <Layer type="line" id="live-official" filter={['==', ['get', 'kind'], 'official']} paint={{ 'line-color': '#ffd400', 'line-width': 3 }} />
           <Layer type="line" id="live-track" filter={['==', ['get', 'kind'], 'track']} paint={{ 'line-color': '#00e5ff', 'line-width': 3 }} />
+          <Layer type="line" id="live-photo-dir" filter={['==', ['get', 'kind'], 'photo-dir']} paint={{ 'line-color': '#ff4fa3', 'line-width': 3 }} />
+          <Layer type="circle" id="live-photo" filter={['==', ['get', 'kind'], 'photo']} paint={{ 'circle-radius': 6, 'circle-color': '#ff4fa3', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 }} />
           <Layer type="circle" id="live-pin" filter={['==', ['get', 'kind'], 'pin']} paint={{ 'circle-radius': 8, 'circle-color': '#e08a1e', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 }} />
           <Layer type="circle" id="live-me" filter={['==', ['get', 'kind'], 'me']} paint={{ 'circle-radius': 6, 'circle-color': '#2c6fb7', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 }} />
         </GeoJSONSource>

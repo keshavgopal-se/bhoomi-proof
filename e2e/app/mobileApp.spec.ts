@@ -14,6 +14,14 @@ import { apiListedPlot, localPoint, perimeter, signInUi, walk } from './helpers'
 test.use({ permissions: ['geolocation'], geolocation: { latitude: 12.154, longitude: 77.105, accuracy: 5 } });
 
 const TILE = readFileSync('e2e/app/tile.jpg');
+/** Simulate the phone pointing at a compass heading (deviceorientationabsolute: alpha = 360 - heading). */
+async function turnPhone(page: import('@playwright/test').Page, heading: number) {
+  await page.evaluate((h) => {
+    const e = new Event('deviceorientationabsolute') as any;
+    Object.assign(e, { alpha: (360 - h) % 360, beta: 0, gamma: 0, absolute: true });
+    window.dispatchEvent(e);
+  }, heading);
+}
 const tileHits: string[] = [];
 test.beforeEach(async ({ context }) => {
   tileHits.length = 0;
@@ -209,12 +217,41 @@ test('geo-locked photo: shutter only unlocks inside the plot, then the photo syn
   await expect(page.getByTestId('shutter')).toBeDisabled();
   await context.setGeolocation({ ...(await localPoint(50, 40)), accuracy: 4 });
   await expect(page.getByTestId('geo-lock-open')).toBeVisible();
+  // Phone compass (Android Chrome style absolute orientation): alpha 300 = facing 60° (North-East).
+  await turnPhone(page, 60);
+  await expect(page.getByTestId('photo-compass-reading')).toHaveText('North-East 60°');
   await page.getByTestId('photo-input').setInputFiles({ name: 'site.jpg', mimeType: 'image/jpeg', buffer: readFileSync('e2e/app/site.jpg') });
   await expect(page.getByTestId('photos-queued')).toBeVisible();
   await expect(page.getByTestId('outbox-count')).toHaveText('All synced', { timeout: 15000 });
   const media = await (await request.get(`/api/v1/plots/${plotId}/media`, { headers: owner.headers })).json();
   expect(media.media).toHaveLength(1);
-  expect(media.media[0].inside_boundary_verified).toBe(true);
+  expect(media.media[0]).toMatchObject({ inside_boundary_verified: true, heading_deg: 60, facing: 'NE' });
+  // Back on the plot: the photo is a pin with a direction arrow, and the sides are labelled by direction.
+  await page.getByTestId('back').click();
+  await expect(page.getByTestId('photo-pins')).toContainText('1 photos');
+  await expect(page.getByTestId('plot-sides')).toContainText('East side');
+  await expect(page.getByTestId('plot-sides')).toContainText('North side');
+});
+
+test('compass on the capture screen and chakbandi sides after a perimeter walk', async ({ page, context }) => {
+  await signInUi(page, { role: 'OWNER', name: 'Dikku Test' });
+  await page.getByTestId('new-capture').click();
+  await turnPhone(page, 182);
+  await expect(page.getByTestId('compass-reading')).toHaveText('South 182°');
+  await context.setGeolocation({ ...(await localPoint(0, 0)), accuracy: 4 });
+  await page.waitForTimeout(1500);
+  await page.getByTestId('start-walk').click();
+  await walk(context, page, [[0, 0], [0, 80], [100, 80], [100, 0], [0, 0]]);
+  await page.getByTestId('stop-walk').click();
+  const sides = page.getByTestId('walk-sides');
+  for (const d of ['North', 'East', 'South', 'West']) await expect(sides).toContainText(`${d} side`);
+  await expect(sides.getByTestId('side-N')).toContainText(/North side · 10\d\.\d m|North side · 9\d\.\d m/);
+});
+
+test('a laptop without a compass says so instead of showing a wrong direction', async ({ page }) => {
+  await signInUi(page, { role: 'OWNER', name: 'Laptop User' });
+  await page.getByTestId('new-capture').click();
+  await expect(page.getByTestId('compass-unavailable')).toContainText('No compass', { timeout: 6000 });
 });
 
 test('Path A: signed i-RTC, i-MR and 30-year EC are accepted; a scan is rejected', async ({ page, request }) => {

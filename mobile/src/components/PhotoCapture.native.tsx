@@ -6,7 +6,7 @@ import type { PhotoCaptureProps } from './PhotoCapture.types';
 import { Btn } from './ui';
 
 /** In-app camera only (no gallery picks), so every photo carries a live GPS fix. */
-export function PhotoCapture({ enabled, label, onPhoto }: PhotoCaptureProps) {
+export function PhotoCapture({ enabled, label, onPhoto, exif }: PhotoCaptureProps) {
   const [perm, requestPerm] = useCameraPermissions();
   const cam = useRef<CameraView>(null);
   const [ready, setReady] = useState(false);
@@ -25,7 +25,7 @@ export function PhotoCapture({ enabled, label, onPhoto }: PhotoCaptureProps) {
         onPress={async () => {
           setBusy(true);
           try {
-            const pic = await cam.current?.takePictureAsync({ quality: 0.55, exif: false, shutterSound: true });
+            const pic = await cam.current?.takePictureAsync({ quality: 0.55, exif: false, shutterSound: true, additionalExif: exif?.() });
             if (pic) onPhoto(await readUri(pic.uri));
           } finally {
             setBusy(false);

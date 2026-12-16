@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { VectorTile } from '@mapbox/vector-tile';
 import Pbf from 'pbf';
 import { loadConfig } from '../../src/config.js';
+import { readGps, readTags, withExif } from '../../src/media/exif.js';
 import { ensureDevDocSigner, rogueSignerP12, signedPdf, unsignedPdf } from '../../src/officialDocs/devSigner.js';
 import { ecFixture, mutationRegisterFixture, rtcFixture } from '../../src/officialDocs/fixtures.js';
 import { verifyVerificationJwt } from '../../src/tokens/verificationJwt.js';
@@ -291,7 +292,7 @@ function jpeg(): Buffer {
 }
 
 describe('Geo-locked site photos', () => {
-  const photo = async (auth: string, plotId: string, at: { lat: number; lng: number }, extra: Record<string, string> = {}) =>
+  const photo = async (auth: string, plotId: string, at: { lat: number; lng: number }, extra: Record<string, string> = {}, image?: Buffer) =>
     ctx.http
       .post(`/api/v1/plots/${plotId}/media`)
       .set('Authorization', auth)
@@ -300,7 +301,47 @@ describe('Geo-locked site photos', () => {
       .field('lng', String(at.lng))
       .field('accuracy_m', extra.accuracy_m ?? '4')
       .field('captured_at', extra.captured_at ?? ctx.clock.now().toISOString())
-      .attach('photo', jpeg(), 'photo.jpg');
+      .field(Object.fromEntries(Object.entries(extra).filter(([k]) => ['heading_deg', 'heading_true_north', 'heading_accuracy', 'altitude_m'].includes(k))))
+      .attach('photo', image ?? jpeg(), 'photo.jpg');
+
+  it('tags the photo: compass direction in the watermark record, EXIF GPS/altitude/direction for the owner, none for buyers', async () => {
+    const { owner, plotId } = await listedPlot();
+    const at = await localPoint(ctx, 50, 40);
+    const r = await photo(owner.auth, plotId, at, { heading_deg: '47.4', heading_true_north: 'true', heading_accuracy: '3', altitude_m: '612.5' });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ heading_deg: 47.4, facing: 'NE', heading_true_north: true, heading_accuracy: 3, altitude_m: 612.5, exif_gps_delta_m: null });
+    const own = await ctx.http.get(r.body.url).set('Authorization', owner.auth).buffer(true);
+    const tags = await readTags(own.body);
+    expect(tags.latitude).toBeCloseTo(at.lat, 5);
+    expect(tags.longitude).toBeCloseTo(at.lng, 5);
+    expect(tags.GPSAltitude).toBeCloseTo(612.5, 1);
+    expect(tags.GPSImgDirection).toBeCloseTo(47.4, 1);
+    expect(tags.GPSImgDirectionRef).toBe('T');
+    expect(tags.ImageDescription).toContain('Sy 483/2');
+    expect(tags.OffsetTimeOriginal).toBe('+05:30');
+    const listed = await ctx.http.get(`/api/v1/plots/${plotId}/media`).set('Authorization', owner.auth);
+    expect(listed.body.media[0]).toMatchObject({ facing: 'NE', heading_deg: 47.4 });
+
+    const buyer = await login(ctx, 'BUYER');
+    const theirs = await ctx.http.get(r.body.url).set('Authorization', buyer.auth).buffer(true);
+    expect(theirs.status).toBe(200);
+    expect(await readGps(theirs.body)).toBeNull();
+    expect(theirs.body.length).toBeLessThan(own.body.length);
+  });
+
+  it("refuses a photo whose own EXIF GPS disagrees with the reported position (and accepts one that agrees)", async () => {
+    const owner = await login(ctx);
+    const plotId = await completedPlot(ctx, owner.auth);
+    const at = await localPoint(ctx, 50, 40);
+    const tagged = (lat: number, lng: number) => withExif(jpeg(), { lat, lng, takenAt: ctx.clock.now(), description: 'camera' });
+    const far = await photo(owner.auth, plotId, at, {}, tagged(at.lat + 0.01, at.lng)); // ~1.1 km away
+    expect(far.status).toBe(422);
+    expect(far.body.error).toBe('EXIF_GPS_MISMATCH');
+    const near = await photo(owner.auth, plotId, at, {}, tagged(at.lat + 0.0001, at.lng)); // ~11 m
+    expect(near.status).toBe(201);
+    expect(near.body.exif_gps_delta_m).toBeGreaterThan(5);
+    expect(near.body.exif_gps_delta_m).toBeLessThan(20);
+  });
 
   it('accepts photos inside the 5 m buffer, burns in the watermark and replays idempotently', async () => {
     const owner = await login(ctx);

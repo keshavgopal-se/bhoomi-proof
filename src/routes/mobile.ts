@@ -153,6 +153,10 @@ export async function registerMobileRoutes(app: FastifyInstance, d: Deps): Promi
           lng: z.coerce.number().min(-180).max(180),
           accuracy_m: z.coerce.number().nonnegative().max(1000).optional(),
           captured_at: z.iso.datetime({ offset: true }),
+          heading_deg: z.coerce.number().min(0).max(360).optional(),
+          heading_true_north: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+          heading_accuracy: z.coerce.number().int().min(0).max(3).optional(),
+          altitude_m: z.coerce.number().min(-500).max(9000).optional(),
         })
         .strict(),
       fields,

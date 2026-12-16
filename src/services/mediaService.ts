@@ -6,6 +6,7 @@ import type { Clock } from '../clock.js';
 import type { Db } from '../db.js';
 import { formatIst } from '../domain/disclaimer.js';
 import { ApiError } from '../errors.js';
+import { readGps, stripMetadata, withExif } from '../media/exif.js';
 import { surveyLabel } from '../spatial/capture.js';
 import type { Actor, PlotService } from './plotService.js';
 
@@ -23,7 +24,24 @@ export interface PhotoInput {
   lng: number;
   accuracy_m?: number;
   captured_at: string;
+  /** Compass direction the camera faced (degrees from north) and its reliability 0-3. */
+  heading_deg?: number;
+  heading_true_north?: boolean;
+  heading_accuracy?: number;
+  altitude_m?: number;
   image: Buffer;
+}
+
+/** A photo whose own EXIF GPS is further than this from the position the app sent is refused. */
+export const MAX_EXIF_GPS_DELTA_M = 100;
+
+const DIR8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+export const dir8 = (deg: number) => DIR8[Math.round((((deg % 360) + 360) % 360) / 45) % 8]!;
+
+function haversineM(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const r = (d: number) => (d * Math.PI) / 180;
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
 }
 
 function isJpeg(b: Buffer) {
@@ -88,14 +106,42 @@ export class MediaService {
       });
     }
 
-    const stamp = `BhoomiProof · Sy ${surveyLabel(plot.survey_number, plot.hissa_number)} · ${plot.village} · ${formatIst(takenAt)} · ${input.lat.toFixed(6)}, ${input.lng.toFixed(6)}`;
-    const jpeg = await watermark(input.image, stamp, plot.village_kn ?? '');
+    // Cross-check: a camera that wrote its own GPS into the file must agree with the position sent.
+    const fileGps = await readGps(input.image);
+    const exifDelta = fileGps ? haversineM(fileGps, input) : null;
+    if (exifDelta !== null && exifDelta > MAX_EXIF_GPS_DELTA_M) {
+      throw new ApiError(422, 'EXIF_GPS_MISMATCH', `The photo's own GPS tag is ${Math.round(exifDelta)} m from where it was reported`, {
+        exif_gps_delta_m: Math.round(exifDelta),
+      });
+    }
+
+    const heading = input.heading_deg !== undefined ? ((input.heading_deg % 360) + 360) % 360 : null;
+    const facing = heading !== null ? ` · Facing ${dir8(heading)} ${Math.round(heading)}°` : '';
+    const sy = surveyLabel(plot.survey_number, plot.hissa_number);
+    const stamp = `BhoomiProof · Sy ${sy} · ${plot.village} · ${formatIst(takenAt)} · ${input.lat.toFixed(6)}, ${input.lng.toFixed(6)}${facing}`;
+    const burned = await watermark(input.image, stamp, plot.village_kn ?? '');
+    // The owner's copy keeps full tags (GPS, altitude, direction, IST time, survey and village).
+    const jpeg = withExif(burned, {
+      lat: input.lat,
+      lng: input.lng,
+      altitudeM: input.altitude_m ?? null,
+      accuracyM: input.accuracy_m ?? null,
+      headingDeg: heading,
+      headingTrueNorth: input.heading_true_north ?? false,
+      takenAt,
+      description: `BhoomiProof geo-locked photo. Sy ${sy}, ${plot.village}${plot.taluk ? `, ${plot.taluk}` : ''}${plot.district ? `, ${plot.district}` : ''}`,
+    });
     const sha = createHash('sha256').update(jpeg).digest('hex');
     const { rows } = await this.db.query<{ media_id: string }>(
       `INSERT INTO plot_media (plot_id, media_type, s3_key, capture_lat, capture_lng, inside_boundary_verified, captured_at,
-                               client_media_uuid, uploaded_by, accuracy_m, distance_outside_m, sha256, created_at)
-       VALUES ($1, 'PHOTO', '', $2, $3, TRUE, $4, $5, $6, $7, $8, $9, $10) RETURNING media_id`,
-      [plotId, input.lat, input.lng, takenAt, input.client_media_uuid, actor.userId, input.accuracy_m ?? null, Math.round(dist * 100) / 100, sha, now],
+                               client_media_uuid, uploaded_by, accuracy_m, distance_outside_m, sha256, created_at,
+                               heading_deg, heading_true_north, heading_accuracy, altitude_m, exif_gps_delta_m)
+       VALUES ($1, 'PHOTO', '', $2, $3, TRUE, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING media_id`,
+      [
+        plotId, input.lat, input.lng, takenAt, input.client_media_uuid, actor.userId, input.accuracy_m ?? null, Math.round(dist * 100) / 100, sha, now,
+        heading !== null ? Math.round(heading * 10) / 10 : null, heading !== null ? (input.heading_true_north ?? false) : null, input.heading_accuracy ?? null,
+        input.altitude_m ?? null, exifDelta !== null ? Math.round(exifDelta * 10) / 10 : null,
+      ],
     );
     const mediaId = rows[0]!.media_id;
     const key = `media/${plotId}/${mediaId}.jpg`;
@@ -107,12 +153,14 @@ export class MediaService {
   async describe(mediaId: string) {
     const { rows } = await this.db.query(
       `SELECT media_id, plot_id, media_type, capture_lat::float AS lat, capture_lng::float AS lng, captured_at,
-              inside_boundary_verified, distance_outside_m::float AS distance_outside_m, sha256
+              inside_boundary_verified, distance_outside_m::float AS distance_outside_m, sha256,
+              accuracy_m::float AS accuracy_m, heading_deg::float AS heading_deg, heading_true_north, heading_accuracy,
+              altitude_m::float AS altitude_m, exif_gps_delta_m::float AS exif_gps_delta_m
          FROM plot_media WHERE media_id = $1`,
       [mediaId],
     );
     const m = rows[0]!;
-    return { ...m, url: `/api/v1/media/${m.media_id}` };
+    return { ...m, facing: m.heading_deg !== null ? dir8(m.heading_deg) : null, url: `/api/v1/media/${m.media_id}` };
   }
 
   async list(plotId: string) {
@@ -133,10 +181,12 @@ export class MediaService {
       [mediaId],
     );
     const m = rows[0];
-    if (!m || !(m.owner_user_id === actor.userId || actor.role === 'ADMIN' || m.listed)) throw new ApiError(404, 'MEDIA_NOT_FOUND', 'Not found');
+    const own = m && (m.owner_user_id === actor.userId || actor.role === 'ADMIN');
+    if (!m || !(own || m.listed)) throw new ApiError(404, 'MEDIA_NOT_FOUND', 'Not found');
     const buf = await this.storage.get(m.s3_key);
     if (!buf) throw new ApiError(404, 'MEDIA_NOT_FOUND', 'Not found');
-    return buf;
+    // Buyers and brokers get the watermarked image without embedded metadata (GPS, altitude, device time).
+    return own ? buf : stripMetadata(buf);
   }
 }
 

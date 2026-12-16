@@ -5,6 +5,8 @@ export interface Fix {
   lng: number;
   accuracy: number | null;
   at: number;
+  /** Metres above sea level, when the GPS reports it. */
+  altitude?: number | null;
 }
 
 const R = 6371008.8;
@@ -143,3 +145,86 @@ export function polygonRings(geom: { type: string; coordinates: any } | null | u
   if (geom.type === 'MultiPolygon') return geom.coordinates;
   return [];
 }
+
+export type Dir8 = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
+export type Dir4 = 'N' | 'E' | 'S' | 'W';
+const DIR8: Dir8[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const DIR4: Dir4[] = ['N', 'E', 'S', 'W'];
+
+export const normDeg = (d: number) => ((d % 360) + 360) % 360;
+/** 8-point compass direction for a bearing (0 = north, clockwise). */
+export const dir8 = (deg: number): Dir8 => DIR8[Math.round(normDeg(deg) / 45) % 8]!;
+export const dir4 = (deg: number): Dir4 => DIR4[Math.round(normDeg(deg) / 90) % 4]!;
+
+/** Initial bearing from a to b, degrees from north. */
+export function bearingDeg(a: LngLat, b: LngLat): number {
+  const [x1, y1] = toXY(a, a[1]);
+  const [x2, y2] = toXY(b, a[1]);
+  return normDeg((Math.atan2(x2 - x1, y2 - y1) * 180) / Math.PI);
+}
+
+export interface Side {
+  /** Which way this side faces, outwards from the plot (as in a deed's chakbandi: East, West ...). */
+  facing: Dir4;
+  /** Outward normal bearing, degrees. */
+  bearing: number;
+  length_m: number;
+  from: LngLat;
+  to: LngLat;
+}
+
+/**
+ * The boundary as compass-facing sides: the walk is simplified (GPS jitter removed), each edge gets the
+ * direction its outside faces, and neighbouring edges facing the same way are merged.
+ */
+export function sidesOf(ring: LngLat[], tolM = 3): Side[] {
+  const open = ring.length > 1 && ring[0]![0] === ring[ring.length - 1]![0] && ring[0]![1] === ring[ring.length - 1]![1] ? ring.slice(0, -1) : ring;
+  if (open.length < 3) return [];
+  let pts = simplify([...open, open[0]!], tolM).slice(0, -1);
+  if (pts.length < 3) pts = open;
+  const lat0 = pts[0]![1];
+  const xy = pts.map((p) => toXY(p, lat0));
+  let area2 = 0;
+  for (let i = 0; i < xy.length; i++) {
+    const [x1, y1] = xy[i]!;
+    const [x2, y2] = xy[(i + 1) % xy.length]!;
+    area2 += x1 * y2 - x2 * y1;
+  }
+  const ccw = area2 > 0;
+  const edges: Side[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = xy[i]!;
+    const [x2, y2] = xy[(i + 1) % xy.length]!;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.5) continue;
+    // Outward normal: right of travel for a counter-clockwise ring, left for clockwise.
+    const [nx, ny] = ccw ? [dy, -dx] : [-dy, dx];
+    const bearing = normDeg((Math.atan2(nx, ny) * 180) / Math.PI);
+    edges.push({ facing: dir4(bearing), bearing, length_m: len, from: pts[i]!, to: pts[(i + 1) % pts.length]! });
+  }
+  // Merge runs that face the same way (wrapping around the start).
+  const merged: Side[] = [];
+  for (const e of edges) {
+    const last = merged[merged.length - 1];
+    if (last && last.facing === e.facing) {
+      const total = last.length_m + e.length_m;
+      last.bearing = normDeg(last.bearing + angleDiff(last.bearing, e.bearing) * (e.length_m / total));
+      last.length_m = total;
+      last.to = e.to;
+    } else merged.push({ ...e });
+  }
+  if (merged.length > 1 && merged[0]!.facing === merged[merged.length - 1]!.facing) {
+    const tail = merged.pop()!;
+    const head = merged[0]!;
+    const total = head.length_m + tail.length_m;
+    head.bearing = normDeg(tail.bearing + angleDiff(tail.bearing, head.bearing) * (head.length_m / total));
+    head.length_m = total;
+    head.from = tail.from;
+  }
+  return merged;
+}
+
+/** Signed smallest difference b - a in degrees (-180..180). */
+export const angleDiff = (a: number, b: number) => ((((b - a) % 360) + 540) % 360) - 180;

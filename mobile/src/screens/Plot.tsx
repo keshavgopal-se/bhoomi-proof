@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { OfflineBadge } from '../components/Badge';
 import FieldMap from '../components/FieldMap';
+import { Sides } from '../components/Sides';
 import { ReportBody } from '../components/ReportBody';
 import { Secure } from '../components/Secure';
 import { SyncBar } from '../components/SyncBar';
@@ -58,6 +59,8 @@ function PlotReport({ plotId }: { plotId: string }) {
   const t = useT();
   const { go, back, user, config } = useApp();
   const rep = useCachedGet<any>(`/api/v1/plots/${plotId}/report`);
+  const media = useCachedGet<{ media: { lat: number; lng: number; heading_deg: number | null }[] }>(`/api/v1/plots/${plotId}/media`);
+  const photos = media.data?.media ?? [];
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -117,9 +120,11 @@ function PlotReport({ plotId }: { plotId: string }) {
               {r.pass?.status === 'ACTIVE' ? <OfflineBadge jwt={r.pass.verification_jwt} jwk={r.jwk} /> : null}
               {center ? (
                 <View style={{ marginVertical: 10 }}>
-                  <FieldMap center={center} zoom={17} live={liveFeatures({ official, track: r.gated?.boundary?.walked_geom?.coordinates?.[0] })} height={240} testID="plot-map" />
+                  <FieldMap center={center} zoom={17} live={liveFeatures({ official, track: r.gated?.boundary?.walked_geom?.coordinates?.[0], photos })} height={240} testID="plot-map" />
+                  {photos.length ? <Body muted testID="photo-pins">{t('photo_pins', { n: photos.length })}</Body> : null}
                 </View>
               ) : null}
+              <Sides ring={(r.gated?.boundary?.walked_geom?.coordinates?.[0] as any) ?? rings[0]?.[0]} testID="plot-sides" />
               <ReportBody r={r} />
               <Watermark strong={preview} lines={preview ? [t('preview_wm'), 'BhoomiProof', user.phone_masked] : ['BhoomiProof', user.phone_masked, new Date().toISOString().slice(0, 10)]} />
             </View>

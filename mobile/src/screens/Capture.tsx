@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { Compass } from '../components/Compass';
 import FieldMap from '../components/FieldMap';
+import { Sides } from '../components/Sides';
 import { SyncBar } from '../components/SyncBar';
 import { Body, Btn, Card, Chip, COLORS, ErrorText, Field, H2, Row, Screen } from '../components/ui';
 import { useApp } from '../lib/app';
@@ -8,12 +10,13 @@ import { DRIFT_ALERT_M } from '../lib/config';
 import { distanceToParcel, parcelAt, type CachedParcel } from '../lib/fieldpack';
 import { listPacks } from '../lib/fieldpackStore';
 import type { PackMeta } from '../lib/fieldpackTypes';
-import { averageFix, closeRing, guntas, haversineM, ringAreaM2, simplify, type Fix, type LngLat } from '../lib/geo';
+import { averageFix, closeRing, dir8, guntas, haversineM, ringAreaM2, simplify, type Fix, type LngLat } from '../lib/geo';
 import { driftBuzz, tick } from '../lib/haptics';
 import { useT } from '../lib/i18n';
 import { liveFeatures } from '../lib/mapStyle';
 import { enqueue } from '../lib/sync';
 import { useGps } from '../lib/useGps';
+import { useHeading } from '../lib/useHeading';
 import { uuid } from '../lib/uuid';
 
 type Mode = 'SINGLE_POINT' | 'PERIMETER_WALK';
@@ -24,6 +27,7 @@ export function Capture() {
   const t = useT();
   const { go, back } = useApp();
   const gps = useGps();
+  const heading = useHeading();
   const [mode, setMode] = useState<Mode>('PERIMETER_WALK');
   const [walking, setWalking] = useState(false);
   const [track, setTrack] = useState<LngLat[]>([]);
@@ -121,6 +125,10 @@ export function Capture() {
         </Row>
         <Body muted>{mode === 'PERIMETER_WALK' ? t('walk_help') : t('pin_help')}</Body>
 
+        <Row style={{ alignItems: 'center' }}>
+          <Compass heading={heading} />
+          <Body muted style={{ flex: 1 }}>{heading.deg !== null ? t('facing', { d: t(`dir_${dir8(heading.deg)}` as any) }) : ''}</Body>
+        </Row>
         {me ? <FieldMap packId={pack?.id} center={me} zoom={18} live={live} height={300} testID="capture-map" imageryAttribution={pack?.manifest.imagery_attribution} /> : null}
 
         <Row>
@@ -146,6 +154,8 @@ export function Capture() {
         ) : (
           <Btn label={pin ? `✓ ${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)}` : t('drop_pin')} onPress={() => setPin(averageFix(recent.current))} disabled={!gps.fix} testID="drop-pin" />
         )}
+
+        {mode === 'PERIMETER_WALK' && !walking && track.length >= 4 ? <Sides ring={closeRing(track)} testID="walk-sides" /> : null}
 
         <Card>
           <H2>{t('survey_no')}</H2>
