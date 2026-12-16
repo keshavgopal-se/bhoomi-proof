@@ -20,3 +20,4 @@ storage/private/
 uat/official-docs/
 e2e/.fixtures.json
 mobile/public/maplibre-gl-worker.mjs
+*.apk
