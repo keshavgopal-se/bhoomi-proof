@@ -41,6 +41,26 @@ const otpSent = () => (ctx.services.auth.otp as unknown as { sent: { phone: stri
 
 // --------------------------------------------------------------------------------------------
 describe('Phone OTP sign-in (mock adapter, test code 123456)', () => {
+  it('a failed SMS send returns 502, voids the code and never shows a test hint for a real gateway', async () => {
+    const auth = ctx.services.auth as unknown as { otp: unknown };
+    const mock = auth.otp;
+    auth.otp = { name: 'msg91', issueCode: () => '111222', send: async () => { throw new Error('MSG91 401: Invalid authkey'); } };
+    try {
+      const r = await ctx.http.post('/api/v1/auth/otp/request').send({ phone: '9000011111' });
+      expect(r.status).toBe(502);
+      expect(r.body.error).toBe('SMS_SEND_FAILED');
+      expect(JSON.stringify(r.body)).not.toContain('authkey');
+      const v = await ctx.http.post('/api/v1/auth/otp/verify').send({ phone: '9000011111', code: '111222', role: 'OWNER', full_name: 'X Y' });
+      expect(v.status).toBeGreaterThanOrEqual(400);
+      auth.otp = { name: 'msg91', issueCode: () => '333444', send: async () => {} };
+      const ok = await ctx.http.post('/api/v1/auth/otp/request').send({ phone: '9000011112' });
+      expect(ok.status).toBe(200);
+      expect(ok.body.test_code_hint).toBeUndefined();
+    } finally {
+      auth.otp = mock;
+    }
+  });
+
   it('signs up a new seller: request, profile step, verify, then /me', async () => {
     const req = await ctx.http.post('/api/v1/auth/otp/request').send({ phone: '98450 12345' });
     expect(req.status).toBe(200);

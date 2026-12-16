@@ -12,6 +12,7 @@ import { KycService } from './kycService.js';
 import { PassService } from './passService.js';
 import { PlotService } from './plotService.js';
 import { PublicService } from './publicService.js';
+import { Msg91OtpProvider } from '../sms/msg91.js';
 import { AuthService, MockOtpProvider, type OtpProvider } from './authService.js';
 import { FieldpackService } from './fieldpackService.js';
 import { ListingService } from './listingService.js';
@@ -19,6 +20,12 @@ import { MediaService } from './mediaService.js';
 import { OfficialDocsService } from './officialDocsService.js';
 
 type Log = { info: (o: object, m: string) => void; warn: (o: object, m: string) => void; error: (o: object, m: string) => void };
+
+function otpProviderFor(config: AppConfig): OtpProvider {
+  return config.otpProvider === 'msg91'
+    ? new Msg91OtpProvider({ authKey: config.msg91AuthKey, templateId: config.msg91TemplateId, otpVar: config.msg91OtpVar })
+    : new MockOtpProvider(config.otpTestCode);
+}
 
 export interface Services {
   plots: PlotService;
@@ -79,7 +86,7 @@ export async function createServices(d: ServiceDeps): Promise<Services> {
   const adKitWorker = new AdKitWorker({ db, clock, storage, passes, publicBaseUrl: config.publicBaseUrl, pollMs: config.workerPollMs, log });
   const publicPages = new PublicService(db, clock, config);
   const privateStorage = new LocalDiskStorage(config.privateStorageDir, 'private:');
-  const auth = new AuthService(db, redis, clock, config, d.otpProvider ?? new MockOtpProvider(config.otpTestCode));
+  const auth = new AuthService(db, redis, clock, config, d.otpProvider ?? otpProviderFor(config));
   const officialDocs = new OfficialDocsService(db, clock, config, plots, privateStorage);
   const media = new MediaService(db, clock, plots, privateStorage);
   const listings = new ListingService(db, clock, plots, media, verificationKey, notifier);

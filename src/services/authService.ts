@@ -8,10 +8,7 @@ import { ApiError } from '../errors.js';
 import { enforceRateLimit } from '../rateLimit.js';
 import type { Actor } from './plotService.js';
 
-/**
- * Sends the SMS. Production plugs in a real gateway (MSG91 / Twilio Verify / Firebase Phone Auth)
- * behind this interface; until that choice is made only the mock exists.
- */
+/** Sends the SMS. 'mock' in dev/test (fixed code 123456), MSG91 in production (see sms/msg91.ts). */
 export interface OtpProvider {
   readonly name: string;
   /** Returns the code to store. A gateway that generates its own code would verify remotely instead. */
@@ -82,7 +79,13 @@ export class AuthService {
        VALUES ($1, $2, $3, $4, $5) RETURNING challenge_id`,
       [phone, this.hmac(phone, code), this.otp.name, expires, now],
     );
-    await this.otp.send(phone, code);
+    try {
+      await this.otp.send(phone, code);
+    } catch (e) {
+      await this.db.query(`UPDATE otp_challenges SET consumed_at = $2 WHERE challenge_id = $1`, [rows[0]!.challenge_id, now]);
+      console.warn(`[otp] ${this.otp.name} send failed: ${(e as Error).message}`);
+      throw new ApiError(502, 'SMS_SEND_FAILED', 'Could not send the SMS code. Please try again in a minute.');
+    }
     return {
       challenge_id: rows[0]!.challenge_id,
       phone_masked: maskPhone(phone),

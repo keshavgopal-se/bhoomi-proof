@@ -55,7 +55,10 @@ export interface AppConfig {
   disputeRateLimitPerHour: number;
   // --- Milestone 4
   /** SMS OTP provider. 'mock' sends nothing and accepts otpTestCode; never allowed in production. */
-  otpProvider: 'mock';
+  otpProvider: 'mock' | 'msg91';
+  msg91AuthKey: string;
+  msg91TemplateId: string;
+  msg91OtpVar: string;
   otpTestCode: string;
   otpTtlSeconds: number;
   /** OTP requests allowed per client IP per hour (SMS pumping protection). */
@@ -123,7 +126,10 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     appStoreUrl: process.env.APP_STORE_URL ?? '',
     publicViewRateLimitPerMinute: num('PUBLIC_VIEW_RATE_LIMIT_PER_MINUTE', 120),
     disputeRateLimitPerHour: num('DISPUTE_RATE_LIMIT_PER_HOUR', 5),
-    otpProvider: 'mock',
+    otpProvider: process.env.OTP_PROVIDER === 'msg91' ? 'msg91' : 'mock',
+    msg91AuthKey: process.env.MSG91_AUTH_KEY ?? '',
+    msg91TemplateId: process.env.MSG91_TEMPLATE_ID ?? '',
+    msg91OtpVar: process.env.MSG91_OTP_VAR ?? 'otp',
     otpTestCode: process.env.OTP_TEST_CODE ?? '123456',
     otpTtlSeconds: num('OTP_TTL_SECONDS', 300),
     otpIpRateLimitPerHour: num('OTP_IP_RATE_LIMIT_PER_HOUR', 20),
@@ -156,6 +162,8 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     throw new Error('RAZORPAY_MODE=live needs RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET');
   }
   if (!/^[0-9]{6}$/.test(cfg.otpTestCode)) throw new Error('OTP_TEST_CODE must be 6 digits');
+  if (process.env.OTP_PROVIDER && !['mock', 'msg91'].includes(process.env.OTP_PROVIDER)) throw new Error('OTP_PROVIDER must be mock or msg91');
+  if (cfg.otpProvider === 'msg91' && (!cfg.msg91AuthKey || !cfg.msg91TemplateId)) throw new Error('OTP_PROVIDER=msg91 needs MSG91_AUTH_KEY and MSG91_TEMPLATE_ID');
   if (cfg.nodeEnv === 'production') {
     if (cfg.otpProvider === 'mock') throw new Error('Production needs a real SMS OTP provider (OTP_PROVIDER)');
     if (cfg.razorpayMode !== 'live') throw new Error('Production must use RAZORPAY_MODE=live');
