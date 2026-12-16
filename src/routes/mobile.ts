@@ -65,6 +65,7 @@ export async function registerMobileRoutes(app: FastifyInstance, d: Deps): Promi
     dev_dynamic_plot_fallback: config.devDynamicPlotFallback,
     public_base_url: config.publicBaseUrl,
     jwk: services.verificationKey.publicJwk,
+    map_layers: services.fieldpacks.onlineLayers(),
     non_govt_notice: {
       en: 'BhoomiProof is an independent private platform, not affiliated with the Government of Karnataka.',
       kn: 'ಭೂಮಿಪ್ರೂಫ್ ಸ್ವತಂತ್ರ ಖಾಸಗಿ ವೇದಿಕೆ; ಕರ್ನಾಟಕ ಸರ್ಕಾರದೊಂದಿಗೆ ಸಂಬಂಧ ಹೊಂದಿಲ್ಲ.',

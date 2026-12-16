@@ -9,6 +9,7 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = 8181;
 export const E2E_ENV = {
   NODE_ENV: 'test',
+  FIELDPACK_IMAGERY_PROVIDER: 'dev-basemap',
   PORT: String(PORT),
   DATABASE_URL: process.env.E2E_DATABASE_URL ?? 'postgres://bhoomi:bhoomi@localhost:5432/bhoomiproof_e2e',
   REDIS_URL: process.env.E2E_REDIS_URL ?? 'redis://localhost:6379/14',

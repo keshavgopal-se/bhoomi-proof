@@ -30,7 +30,7 @@ export interface TestContext {
 }
 
 export async function createTestContext(overrides: Partial<AppConfig> = {}): Promise<TestContext> {
-  const config = loadConfig({ govtCallTimeoutMs: 200, ...overrides });
+  const config = loadConfig({ govtCallTimeoutMs: 200, fieldpackImageryProvider: 'dev-basemap', ...overrides });
   const db = createPool(config.databaseUrl);
   const redis = createRedis(config.redisUrl);
   const clock = new FakeClock();

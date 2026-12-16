@@ -15,7 +15,7 @@ export const COLORS = {
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
 /** One MapLibre style for web (maplibre-gl) and Android/iOS (MapLibre Native), fully offline. */
-export function buildStyle(opts: { vectorUrl?: string; imageryUrl?: string; overlay?: Overlay | null; live?: any }): any {
+export function buildStyle(opts: { vectorUrl?: string; imageryUrl?: string; online?: { tiles: string[]; max_zoom: number; attribution: string } | null; overlay?: Overlay | null; live?: any }): any {
   const sources: Record<string, any> = {
     live: { type: 'geojson', data: opts.live ?? EMPTY },
   };
@@ -23,6 +23,11 @@ export function buildStyle(opts: { vectorUrl?: string; imageryUrl?: string; over
   if (opts.imageryUrl) {
     sources.imagery = { type: 'raster', url: opts.imageryUrl, tileSize: 256 };
     layers.push({ id: 'imagery', type: 'raster', source: 'imagery', paint: { 'raster-opacity': 0.85 } });
+  }
+  if (opts.online) {
+    // Streamed satellite layer; drawn over the pack imagery while the phone is online.
+    sources.online = { type: 'raster', tiles: opts.online.tiles, tileSize: 256, maxzoom: opts.online.max_zoom, attribution: opts.online.attribution };
+    layers.push({ id: 'online-imagery', type: 'raster', source: 'online' });
   }
   const add = (src: string, layer?: string) => {
     const sl = (l: string) => (layer !== undefined ? { 'source-layer': l } : {});

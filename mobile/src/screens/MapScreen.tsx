@@ -32,7 +32,7 @@ export function MapScreen({ id }: { id: string }) {
         <Chip label={`z${meta.manifest.vector_zooms[0]}-${meta.manifest.vector_zooms[1]}`} />
         <Chip label={meta.manifest.imagery_source} tone="saffron" />
       </Row>
-      <FieldMap packId={id} overlay={contents.overlay} center={meta.manifest.center} zoom={meta.manifest.kind === 'PLOT' ? 17 : 13} live={liveFeatures({ me: gps.fix ? [gps.fix.lng, gps.fix.lat] : null })} height={420} testID="offline-map" />
+      <FieldMap packId={id} overlay={contents.overlay} center={meta.manifest.center} zoom={meta.manifest.kind === 'PLOT' ? 17 : 13} live={liveFeatures({ me: gps.fix ? [gps.fix.lng, gps.fix.lat] : null })} height={420} testID="offline-map" imageryAttribution={meta.manifest.imagery_attribution} />
       {report ? (
         <Card testID="pack-report">
           <H2>Sy. {report.report?.en?.location?.survey ?? ''}</H2>

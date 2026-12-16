@@ -423,6 +423,17 @@ function bufferSource(buf: Uint8Array): Source {
 }
 
 describe('.fieldpack offline bundles', () => {
+  it('tells the app which imagery it may stream online, with attribution (Esri never offline)', async () => {
+    const r = await ctx.http.get('/api/v1/app/config');
+    expect(r.body.map_layers.map((l: { id: string }) => l.id)).toEqual(['esri-world-imagery', 's2cloudless-2016']);
+    expect(r.body.map_layers[0].attribution).toContain('Esri');
+    expect(r.body.map_layers[1]).toMatchObject({ max_zoom: 15, tiles: [expect.stringContaining('s2cloudless_3857')] });
+    const esriOffline = Object.create(ctx.services.fieldpacks, { config: { value: { ...ctx.config, fieldpackImageryProvider: 'esri-world-imagery' } } });
+    expect(() => esriOffline.packImagery()).toThrow(/does not allow offline caching/);
+    const nc = Object.create(ctx.services.fieldpacks, { config: { value: { ...ctx.config, fieldpackImageryProvider: 's2cloudless-2024' } } });
+    expect(() => nc.packImagery()).toThrow(/does not allow offline caching/);
+  });
+
   it('packs a 2 km plot pack: vector + imagery PMTiles, overlay with the 5 m buffer, and a signed report', async () => {
     const { owner, plotId, code } = await listedPlot();
     const r = await ctx.http.post(`/api/v1/plots/${plotId}/fieldpack`).set('Authorization', owner.auth);

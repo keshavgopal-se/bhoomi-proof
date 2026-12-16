@@ -9,4 +9,6 @@ export interface FieldMapProps {
   live?: any;
   height?: number;
   testID?: string;
+  /** Credit line for the pack's own imagery (manifest imagery_attribution). */
+  imageryAttribution?: string;
 }

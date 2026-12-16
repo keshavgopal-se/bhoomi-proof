@@ -4,7 +4,9 @@ import { PMTiles, Protocol } from 'pmtiles';
 import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import { pmtilesSource } from '../lib/fieldpackStore';
+import { useMapLayer } from '../lib/mapLayers';
 import { buildStyle } from '../lib/mapStyle';
+import { MapChrome } from './MapChrome';
 import type { FieldMapProps } from './FieldMap.types';
 
 // Metro cannot bundle maplibre's web worker; `npm run web:worker` copies it to public/ (served at /app/).
@@ -28,7 +30,8 @@ declare global {
   }
 }
 
-export default function FieldMap({ packId, overlay, center, zoom = 17, live, height = 320, testID = 'field-map' }: FieldMapProps) {
+export default function FieldMap({ packId, overlay, center, zoom = 17, live, height = 320, testID = 'field-map', imageryAttribution }: FieldMapProps) {
+  const ml = useMapLayer();
   const el = useRef<HTMLDivElement | null>(null);
   const map = useRef<maplibregl.Map | null>(null);
 
@@ -51,7 +54,7 @@ export default function FieldMap({ packId, overlay, center, zoom = 17, live, hei
       map.current?.remove();
       const m = new maplibregl.Map({
         container: el.current,
-        style: buildStyle({ vectorUrl, imageryUrl, overlay, live }),
+        style: buildStyle({ vectorUrl, imageryUrl, online: ml.active, overlay, live }),
         center,
         zoom,
         attributionControl: false,
@@ -64,7 +67,7 @@ export default function FieldMap({ packId, overlay, center, zoom = 17, live, hei
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [packId, overlay]);
+  }, [packId, overlay, ml.active?.id]);
 
   useEffect(() => {
     const m = map.current;
@@ -77,6 +80,7 @@ export default function FieldMap({ packId, overlay, center, zoom = 17, live, hei
   return (
     <View testID={testID} style={{ height, borderRadius: 12, overflow: 'hidden', backgroundColor: '#e8e4d8' }}>
       <div ref={el} style={{ width: '100%', height: '100%' }} />
+      <MapChrome layers={ml.layers} active={ml.active} online={ml.online} onCycle={ml.cycle} packAttribution={packId ? imageryAttribution : undefined} />
     </View>
   );
 }

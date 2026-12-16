@@ -3,7 +3,8 @@ import type { Clock } from '../clock.js';
 import type { AppConfig } from '../config.js';
 import type { Db } from '../db.js';
 import { ApiError } from '../errors.js';
-import { buildFieldpack, PLOT_PACK_HALF_SIDE_M, type Bounds } from '../fieldpack/build.js';
+import { buildFieldpack, PLOT_PACK_HALF_SIDE_M, type Bounds, type PackImagery } from '../fieldpack/build.js';
+import { DEV_BASEMAP, imageryProviders, TileCache, type ImageryProvider } from '../fieldpack/imagery.js';
 import type { VerificationKey } from '../tokens/verificationJwt.js';
 import type { ListingService } from './listingService.js';
 import type { Actor, PlotService } from './plotService.js';
@@ -19,6 +20,38 @@ export class FieldpackService {
     private readonly storage: AdKitStorage,
     private readonly key: VerificationKey,
   ) {}
+
+  private tileCache?: TileCache;
+
+  /** Every imagery source this deployment can use (licence flags decide offline / online use). */
+  providers(): ImageryProvider[] {
+    return imageryProviders({
+      eoxCommercialLicense: this.config.eoxCommercialLicense,
+      esriApiKey: this.config.esriApiKey,
+      customUrl: this.config.fieldpackImageryUrl,
+      customAttribution: this.config.fieldpackImageryAttribution,
+    });
+  }
+
+  /** Imagery for offline packs. Refuses a source whose licence does not allow offline caching. */
+  packImagery(): PackImagery {
+    const id = this.config.fieldpackImageryProvider;
+    if (!id || id === DEV_BASEMAP) return { provider: null };
+    const p = this.providers().find((x) => x.id === id);
+    if (!p) throw new Error(`FIELDPACK_IMAGERY_PROVIDER=${id} is not a known imagery source`);
+    if (!p.offline) throw new Error(`FIELDPACK_IMAGERY_PROVIDER=${id}: its licence does not allow offline caching`);
+    this.tileCache ??= new TileCache(this.config.tileCacheDir);
+    return { provider: p, cache: this.tileCache };
+  }
+
+  /** Layers the app may stream while online (for the Map / Satellite switch). */
+  onlineLayers() {
+    const all = this.providers();
+    return this.config.onlineMapLayers
+      .map((id) => all.find((p) => p.id === id))
+      .filter((p): p is ImageryProvider => !!p && p.online)
+      .map((p) => ({ id: p.id, name: p.name, tiles: [p.url], max_zoom: p.maxZoom, attribution: p.attribution }));
+  }
 
   private jwks() {
     return { keys: [this.key.publicJwk] };
@@ -82,7 +115,7 @@ export class FieldpackService {
         report: { en: report, kn: { location: reportKn.location, boundary: reportKn.boundary, area_check: reportKn.area_check, disclaimer: reportKn.disclaimer, capture_label: reportKn.capture_label, non_govt_notice: reportKn.non_govt_notice } },
       },
       verificationKeys: this.jwks(),
-      imageryUrl: this.config.fieldpackImageryUrl,
+      imagery: this.packImagery(),
       createdAt: this.clock.now(),
     });
     return this.save('PLOT', actor, built, { plotId });
@@ -106,7 +139,7 @@ export class FieldpackService {
       district,
       viewerUserId: actor.userId,
       verificationKeys: this.jwks(),
-      imageryUrl: this.config.fieldpackImageryUrl,
+      imagery: this.packImagery(),
       createdAt: this.clock.now(),
     });
     return this.save('DISTRICT', actor, built, { district });

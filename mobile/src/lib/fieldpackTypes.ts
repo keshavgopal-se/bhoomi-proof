@@ -9,6 +9,7 @@ export interface PackManifest {
   vector_zooms: [number, number];
   imagery_zooms: [number, number];
   imagery_source: string;
+  imagery_attribution?: string;
   parcel_count: number;
 }
 export interface PackMeta {

@@ -13,8 +13,33 @@ import { apiListedPlot, localPoint, perimeter, signInUi, walk } from './helpers'
  */
 test.use({ permissions: ['geolocation'], geolocation: { latitude: 12.154, longitude: 77.105, accuracy: 5 } });
 
+const TILE = readFileSync('e2e/app/tile.jpg');
+const tileHits: string[] = [];
 test.beforeEach(async ({ context }) => {
+  tileHits.length = 0;
   await context.setGeolocation({ ...(await localPoint(50, 40)), accuracy: 4 });
+  // Online satellite layers (Esri World Imagery, EOX Sentinel-2) are stubbed: no third-party traffic from tests.
+  await context.route(/server\.arcgisonline\.com|tiles\.maps\.eox\.at/, (route) => {
+    tileHits.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: 'image/jpeg', body: TILE });
+  });
+});
+
+test('online satellite layer: Esri by default, switch to Sentinel-2 or the plain map, attribution always shown', async ({ page, request }) => {
+  const { owner } = await apiListedPlot(request);
+  await signInUi(page, { phone: owner.phone });
+  await page.getByTestId('plot-483-2').click();
+  const map = page.getByTestId('plot-map');
+  await expect(map.getByTestId('map-layer-toggle')).toContainText('Esri World Imagery');
+  await expect(map.getByTestId('map-attribution')).toContainText('Esri, Maxar');
+  await expect.poll(() => tileHits.some((u) => u.includes('World_Imagery/MapServer/tile/'))).toBe(true);
+  await map.getByTestId('map-layer-toggle').click();
+  await expect(map.getByTestId('map-layer-toggle')).toContainText('Sentinel-2 cloudless 2016');
+  await expect(map.getByTestId('map-attribution')).toContainText('EOX IT Services');
+  await expect.poll(() => tileHits.some((u) => u.includes('s2cloudless_3857'))).toBe(true);
+  await map.getByTestId('map-layer-toggle').click();
+  await expect(map.getByTestId('map-layer-toggle')).toContainText('Map');
+  await expect(map.getByTestId('map-attribution')).toHaveCount(0);
 });
 
 test('OTP onboarding with test code 123456, Kannada toggle and an encrypted outbox', async ({ page }) => {

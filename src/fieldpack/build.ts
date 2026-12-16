@@ -1,3 +1,4 @@
+import type { ImageryProvider, TileCache } from './imagery.js';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { createCanvas } from '@napi-rs/canvas';
@@ -168,30 +169,29 @@ export function renderBasemapTile(layers: Record<string, FC>, z: number, tx: num
   return new Uint8Array(c.toBuffer('image/jpeg', 70));
 }
 
-export async function imageryTiles(
-  layers: Record<string, FC>,
-  bounds: Bounds,
-  minZ: number,
-  maxZ: number,
-  imageryUrl: string,
-  fetchImpl: typeof fetch = fetch,
-) {
-  const tiles: { z: number; x: number; y: number; data: Uint8Array }[] = [];
-  for (let z = minZ; z <= maxZ; z++) {
+export interface PackImagery {
+  /** null = render the DEV basemap from our own layers (tests, or no licensed source). */
+  provider: ImageryProvider | null;
+  cache?: TileCache;
+}
+
+/** Satellite tiles for the pack, capped at the provider's real resolution; gaps fall back to the DEV basemap. */
+export async function imageryTiles(layers: Record<string, FC>, bounds: Bounds, minZ: number, maxZ: number, imagery: PackImagery) {
+  const top = imagery.provider ? Math.max(minZ, Math.min(maxZ, imagery.provider.maxZoom)) : maxZ;
+  const keys: { z: number; x: number; y: number }[] = [];
+  for (let z = minZ; z <= top; z++) {
     const r = tileRange(bounds, z);
-    for (let x = r.minX; x <= r.maxX; x++) {
-      for (let y = r.minY; y <= r.maxY; y++) {
-        if (imageryUrl) {
-          const res = await fetchImpl(imageryUrl.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y)));
-          if (!res.ok) throw new Error(`Imagery tile ${z}/${x}/${y}: HTTP ${res.status}`);
-          tiles.push({ z, x, y, data: new Uint8Array(await res.arrayBuffer()) });
-        } else {
-          tiles.push({ z, x, y, data: renderBasemapTile(layers, z, x, y) });
-        }
-      }
-    }
+    for (let x = r.minX; x <= r.maxX; x++) for (let y = r.minY; y <= r.maxY; y++) keys.push({ z, x, y });
   }
-  return tiles;
+  const fetched = imagery.provider && imagery.cache ? await imagery.cache.getMany(imagery.provider, keys) : keys.map(() => null);
+  let fallback = 0;
+  const tiles = keys.map((k, i) => {
+    const data = fetched[i];
+    if (data) return { ...k, data };
+    fallback++;
+    return { ...k, data: renderBasemapTile(layers, k.z, k.x, k.y) };
+  });
+  return { tiles, maxZoom: top, fallback };
 }
 
 export interface BuiltPack {
@@ -211,14 +211,12 @@ export async function buildFieldpack(args: {
   viewerUserId?: string;
   signedReport?: unknown;
   verificationKeys: unknown;
-  imageryUrl: string;
+  imagery: PackImagery;
   createdAt: Date;
-  fetchImpl?: typeof fetch;
 }): Promise<BuiltPack> {
   const { layers, parcelCount } = await loadLayers(args.db, args.bounds, { plotId: args.plotId, district: args.district, viewerUserId: args.viewerUserId });
   const [vMin, vMax] = args.kind === 'PLOT' ? PLOT_VECTOR_ZOOMS : DISTRICT_VECTOR_ZOOMS;
   const [iMin, iMax] = args.kind === 'PLOT' ? PLOT_IMAGERY_ZOOMS : DISTRICT_IMAGERY_ZOOMS;
-  const imagerySource = args.imageryUrl ? 'FIELDPACK_IMAGERY_URL' : 'DEV_BASEMAP';
   const vector = writePmtiles({
     tiles: vectorTiles(layers, args.bounds, vMin, vMax),
     tileType: TileType.MVT,
@@ -230,12 +228,18 @@ export async function buildFieldpack(args: {
       attribution: 'Cadastral: Dishaank (mock data in dev) · K-GIS',
     },
   });
+  const img = await imageryTiles(layers, args.bounds, iMin, iMax, args.imagery);
+  const p = args.imagery.provider;
+  // A provider that served nothing (offline build machine, outside coverage) is not credited.
+  const realTiles = img.tiles.length - img.fallback;
+  const imagerySource = p && realTiles > 0 ? p.id : 'DEV_BASEMAP';
+  const imageryAttribution = p && realTiles > 0 ? p.attribution : 'DEV basemap rendered from cadastral layers';
   const imagery = writePmtiles({
-    tiles: await imageryTiles(layers, args.bounds, iMin, iMax, args.imageryUrl, args.fetchImpl),
-    tileType: args.imageryUrl ? TileType.JPEG : TileType.JPEG,
+    tiles: img.tiles,
+    tileType: TileType.JPEG,
     tileCompression: 'none',
     bounds: args.bounds,
-    metadata: { name: 'imagery', source: imagerySource },
+    metadata: { name: 'imagery', source: imagerySource, attribution: imageryAttribution },
   });
   const overlay = { type: 'FeatureCollection', layers };
   const files: Record<string, Uint8Array> = {
@@ -255,8 +259,11 @@ export async function buildFieldpack(args: {
     bounds: args.bounds,
     center: [(args.bounds[0] + args.bounds[2]) / 2, (args.bounds[1] + args.bounds[3]) / 2],
     vector_zooms: [vMin, vMax],
-    imagery_zooms: [iMin, iMax],
+    imagery_zooms: [iMin, img.maxZoom],
     imagery_source: imagerySource,
+    imagery_attribution: imageryAttribution,
+    imagery_license: p && realTiles > 0 ? p.license : null,
+    imagery_fallback_tiles: img.fallback,
     parcel_count: parcelCount,
     files: Object.fromEntries(
       Object.entries(files).map(([name, data]) => [name, { bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') }]),

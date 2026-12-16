@@ -70,8 +70,19 @@ export interface AppConfig {
   officialDocTrustedCaPem: string | null;
   /** Dev/test only: also trust the local BhoomiProof DEV document-signing CA (generated in devKeyDir). */
   officialDocTrustDevCa: boolean;
-  /** Optional XYZ raster imagery template ({z}/{x}/{y}) for field packs; empty = rendered basemap tiles. */
+  /** Imagery cached into offline field packs: an offline-licensed provider id (see fieldpack/imagery.ts), 'custom', or 'dev-basemap'. */
+  fieldpackImageryProvider: string;
+  /** XYZ template ({z}/{x}/{y}) for the 'custom' provider, with its attribution. */
   fieldpackImageryUrl: string;
+  fieldpackImageryAttribution: string;
+  /** Imagery layers the app may stream while online, in menu order. */
+  onlineMapLayers: string[];
+  /** Optional ArcGIS Location Platform key appended to Esri World Imagery requests. */
+  esriApiKey: string;
+  /** Set once an EOX commercial licence is signed; unlocks the 2018+ Sentinel-2 cloudless mosaics. */
+  eoxCommercialLicense: boolean;
+  /** Disk cache for downloaded imagery tiles (one download per tile across all packs). */
+  tileCacheDir: string;
   /** Exported web build of the mobile app, served at /app in dev and E2E only. */
   mobileWebDir: string;
   /** Extra browser origins allowed to call the API (Expo web dev server). Dev only. */
@@ -121,7 +132,13 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     privateStorageDir: process.env.PRIVATE_STORAGE_DIR ?? 'storage/private',
     officialDocTrustedCaPem: process.env.OFFICIAL_DOC_TRUSTED_CA_PEM?.replace(/\\n/g, '\n') || null,
     officialDocTrustDevCa: nodeEnv !== 'production' && (process.env.OFFICIAL_DOC_TRUST_DEV_CA ?? 'true') === 'true',
+    fieldpackImageryProvider: process.env.FIELDPACK_IMAGERY_PROVIDER ?? (process.env.FIELDPACK_IMAGERY_URL ? 'custom' : 's2cloudless-2016'),
     fieldpackImageryUrl: process.env.FIELDPACK_IMAGERY_URL ?? '',
+    fieldpackImageryAttribution: process.env.FIELDPACK_IMAGERY_ATTRIBUTION ?? '',
+    onlineMapLayers: (process.env.ONLINE_MAP_LAYERS ?? 'esri-world-imagery,s2cloudless-2016').split(',').map((s) => s.trim()).filter(Boolean),
+    esriApiKey: process.env.ESRI_API_KEY ?? '',
+    eoxCommercialLicense: process.env.EOX_COMMERCIAL_LICENSE === 'true',
+    tileCacheDir: process.env.TILE_CACHE_DIR ?? 'storage/tilecache',
     mobileWebDir: nodeEnv === 'production' ? '' : (process.env.MOBILE_WEB_DIR ?? ''),
     corsOrigins: nodeEnv === 'production' ? [] : (process.env.CORS_ORIGINS ?? 'http://localhost:8081').split(',').map((o) => o.trim()).filter(Boolean),
     ...overrides,

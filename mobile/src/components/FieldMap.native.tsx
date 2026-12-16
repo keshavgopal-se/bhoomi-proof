@@ -2,22 +2,25 @@ import { Camera, GeoJSONSource, Layer, Map } from '@maplibre/maplibre-react-nati
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { pmtilesSource } from '../lib/fieldpackStore';
+import { useMapLayer } from '../lib/mapLayers';
 import { buildStyle } from '../lib/mapStyle';
+import { MapChrome } from './MapChrome';
 import type { FieldMapProps } from './FieldMap.types';
 
-export default function FieldMap({ packId, overlay, center, zoom = 17, live, height = 320, testID = 'field-map' }: FieldMapProps) {
+export default function FieldMap({ packId, overlay, center, zoom = 17, live, height = 320, testID = 'field-map', imageryAttribution }: FieldMapProps) {
+  const ml = useMapLayer();
   const [style, setStyle] = useState<any>(null);
   useEffect(() => {
     (async () => {
       const vectorUrl = packId ? await pmtilesSource(packId, 'tiles.pmtiles') : undefined;
       const imageryUrl = packId ? await pmtilesSource(packId, 'imagery.pmtiles') : undefined;
       // Live layers are drawn as React children below so the style is not rebuilt on every GPS fix.
-      const s = buildStyle({ vectorUrl: vectorUrl as string, imageryUrl: imageryUrl as string, overlay });
+      const s = buildStyle({ vectorUrl: vectorUrl as string, imageryUrl: imageryUrl as string, online: ml.active, overlay });
       s.layers = s.layers.filter((l: any) => l.source !== 'live');
       delete s.sources.live;
       setStyle(s);
     })();
-  }, [packId, overlay]);
+  }, [packId, overlay, ml.active?.id]);
   if (!style) return <View testID={testID} style={{ height, borderRadius: 12, backgroundColor: '#e8e4d8' }} />;
   return (
     <View testID={testID} style={{ height, borderRadius: 12, overflow: 'hidden' }}>
@@ -30,6 +33,7 @@ export default function FieldMap({ packId, overlay, center, zoom = 17, live, hei
           <Layer type="circle" id="live-me" filter={['==', ['get', 'kind'], 'me']} paint={{ 'circle-radius': 6, 'circle-color': '#2c6fb7', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 }} />
         </GeoJSONSource>
       </Map>
+      <MapChrome layers={ml.layers} active={ml.active} online={ml.online} onCycle={ml.cycle} packAttribution={packId ? imageryAttribution : undefined} />
     </View>
   );
 }

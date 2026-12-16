@@ -121,7 +121,7 @@ export function Capture() {
         </Row>
         <Body muted>{mode === 'PERIMETER_WALK' ? t('walk_help') : t('pin_help')}</Body>
 
-        {me ? <FieldMap packId={pack?.id} center={me} zoom={18} live={live} height={300} testID="capture-map" /> : null}
+        {me ? <FieldMap packId={pack?.id} center={me} zoom={18} live={live} height={300} testID="capture-map" imageryAttribution={pack?.manifest.imagery_attribution} /> : null}
 
         <Row>
           <Chip testID="gps-accuracy" label={gps.fix ? t('gps_acc', { m: Math.round(gps.fix.accuracy ?? 0) }) : 'GPS…'} tone={(gps.fix?.accuracy ?? 99) <= 10 ? 'green' : 'saffron'} />
