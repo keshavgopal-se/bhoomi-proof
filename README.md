@@ -1,4 +1,4 @@
-# BhoomiProof — backend, public page and mobile app (Milestones 1–4)
+# BhoomiProof — backend, public page and mobile app (Milestones 1–5)
 
 **BhoomiProof** (`https://bhoomiproof.in`) is an offline-first, geo-verified land due-diligence and
 seller-marketing platform for Karnataka.
@@ -70,6 +70,10 @@ Milestone 2 adds `jose` (ES256), Razorpay Orders API, `@napi-rs/canvas` (Skia + 
 | `GET` | `/.well-known/jwks.json` | Public ES256 key for offline verification of pass JWTs. |
 | `GET` | `/cdn/adkit/{short_code}/v{n}-{feed\|story}-{en\|kn}.png` | Local stand-in for the CDN. |
 | dev | `/api/v1/dev/razorpay/simulate`, `/api/v1/dev/adkit/run-now` | Admin only: deliver a correctly signed webhook; render queued ad kits now. |
+
+## What Milestone 5 adds
+
+Sentinel-2 cloudless imagery in offline field packs, online Esri / EOX satellite layers with attribution, the MSG91 SMS OTP adapter (mock `123456` stays the dev default), a compass on the capture, photo and map screens, chakbandi (direction-facing) boundary sides, and photos tagged with GPS, altitude and compass direction (EXIF for the owner, stripped for buyers). Details and UAT: [`docs/milestone-5-notes.md`](docs/milestone-5-notes.md).
 
 ## What Milestone 4 adds
 
