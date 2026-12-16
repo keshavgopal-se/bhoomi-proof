@@ -89,7 +89,8 @@
         {
           "android": {
             "minSdkVersion": 26,
-            "usesCleartextTraffic": true
+            "usesCleartextTraffic": true,
+            "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class androidx.work.impl.** { *; }\n-keep class androidx.room.** { *; }"
           }
         }
       ]

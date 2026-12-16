@@ -89,7 +89,7 @@ export class AuthService {
       expires_in_s: this.config.otpTtlSeconds,
       resend_after_s: 30,
       // Shown only by the mock provider so testers know what to type.
-      ...(this.otp.name === 'mock' ? { test_mode: true, test_code_hint: 'Use 123456 in local testing' } : {}),
+      ...(this.otp.name === 'mock' ? { test_mode: true, test_code_hint: this.config.otpTestCode } : {}),
     };
   }
 
