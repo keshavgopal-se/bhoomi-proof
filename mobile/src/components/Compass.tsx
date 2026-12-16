@@ -29,8 +29,8 @@ export function Compass({ heading, size = 96, testID = 'compass' }: { heading: H
   }
   return (
     <View testID={testID} style={{ alignItems: 'center', gap: 4 }} accessibilityLabel={heading.deg === null ? 'Compass' : `Facing ${t(`dir_${dir8(deg)}` as any)}, ${Math.round(deg)} degrees`}>
-      <View style={{ width: size, height: size }}>
-        <View style={{ position: 'absolute', width: size, height: size, borderRadius: r, borderWidth: 2, borderColor: COLORS.green, backgroundColor: '#fff', transform: [{ rotate: `${-deg}deg` }] }}>
+      <View style={{ width: size, height: size + 10 }}>
+        <View style={{ position: 'absolute', top: 10, width: size, height: size, borderRadius: r, borderWidth: 2, borderColor: COLORS.green, backgroundColor: '#fff', transform: [{ rotate: `${-deg}deg` }] }}>
           {LETTERS.map((l) => {
             const a = (l.deg * Math.PI) / 180;
             const x = r + Math.sin(a) * (r - 13) - 8;
@@ -42,7 +42,7 @@ export function Compass({ heading, size = 96, testID = 'compass' }: { heading: H
             );
           })}
         </View>
-        <View style={{ position: 'absolute', left: r - 5, top: 2, width: 0, height: 0, borderLeftWidth: 5, borderRightWidth: 5, borderBottomWidth: 12, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: COLORS.red }} />
+        <View style={{ position: 'absolute', left: r - 6, top: 0, width: 0, height: 0, borderLeftWidth: 6, borderRightWidth: 6, borderTopWidth: 12, borderTopColor: COLORS.red, borderLeftColor: 'transparent', borderRightColor: 'transparent' }} />
       </View>
       <Text testID={`${testID}-reading`} style={{ fontWeight: '800', color: COLORS.ink }}>
         {heading.deg === null ? '…' : `${t(`dir_${dir8(deg)}` as any)} ${Math.round(deg)}°`}
